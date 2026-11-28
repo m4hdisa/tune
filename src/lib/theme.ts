@@ -41,10 +41,12 @@ export function applyTheme() {
   const root = document.documentElement;
 
   // Zinc neutrals, layered surfaces, contrast-checked text (on --bg):
-  //   dark  fg #fff 20:1 · fg-dim #babac4 10.5:1 · fg-faint #8d8d98 6.2:1; surfaces step ~6% each
+  //   dark  bg near-black so floating glass stands off it · fg #fff 21:1 · fg-dim #babac4 11:1 · fg-faint #8d8d98 6.5:1
   //   light fg #000 19:1 · fg-dim #45454d 9:1 · fg-faint #64646d 5.5:1
-  const base = dark ? '#08080a' : '#f3f3f6';
-  const bg = s.tintBackground ? mix(base, accent, dark ? 0.06 : 0.05) : base;
+  const base = dark ? '#030304' : '#f3f3f6';
+  // Tint only with a real colour: white / black accents would just grey the background out.
+  const neutralAccent = luminance(accent) > 0.85 || luminance(accent) < 0.02;
+  const bg = s.tintBackground && !neutralAccent ? mix(base, accent, dark ? 0.05 : 0.05) : base;
 
   // Accent: fill for buttons/selection; text version nudged until it reads at 4.5:1 or better.
   const accentFill = !dark && luminance(accent) > 0.9 ? '#09090b' : dark && luminance(accent) < 0.02 ? '#fafafa' : accent;

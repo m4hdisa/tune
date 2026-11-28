@@ -15,7 +15,7 @@
 
 :root {
   /* defaults before theme.ts runs; theme.ts owns the real values */
-  --bg: #08080a;
+  --bg: #030304;
   --surface: #17171b;
   --surface-2: #212126;
   --surface-3: #2d2d34;
