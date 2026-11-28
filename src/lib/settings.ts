@@ -8,7 +8,7 @@ export const ACCENTS = [
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 3;
+const SETTINGS_VERSION = 4;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
@@ -19,9 +19,9 @@ const DEFAULT_SOURCES: SourceConfig[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
-  accent: ACCENTS[0],
+  accent: '#ff5c7a',
   tintBackground: false,
-  ambientArtwork: false,
+  ambientArtwork: true,
   playerStyle: 'classic',
   autoplay: true,
   autoDownloadLiked: true,
@@ -54,6 +54,10 @@ export async function loadSettings() {
   }
   // v3: the demo catalog of sample songs was removed
   merged = { ...merged, sources: merged.sources.filter((x) => x.id !== 'demo') };
+  if ((saved.version ?? 1) < 4) {
+    // v4: colour redesign. Artwork glow on; the plain white accent becomes rose (a picked colour is kept)
+    merged = { ...merged, ambientArtwork: true, accent: merged.accent.toLowerCase() === '#ffffff' ? '#ff5c7a' : merged.accent };
+  }
   settingsStore.set(merged);
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });
 }

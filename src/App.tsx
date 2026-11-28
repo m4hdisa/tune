@@ -4,7 +4,7 @@ import { settingsStore, updateSettings } from './lib/settings';
 import { useStore } from './lib/store';
 import { playerStore } from './player/player';
 import { SheetHost, Toasts } from './ui/components';
-import { useArtwork, useMediaQuery } from './ui/hooks';
+import { useDisplayArtwork, useMediaQuery } from './ui/hooks';
 import {
   IconCloudSlash,
   IconDownloadBold,
@@ -224,13 +224,17 @@ function Sidebar({ route }: { route: string }) {
 
 /* ───────────────────────── app ───────────────────────── */
 
-/** Optional soft, blurred copy of the current artwork behind everything (Settings). */
+/** Blurred cover glow across the top of every page (Settings → Appearance). */
 function Ambient() {
   const enabled = useStore(settingsStore, (s) => s.ambientArtwork);
   const track = useStore(playerStore, (s) => s.queue[s.index]);
-  const art = useArtwork(enabled ? track : undefined);
+  const art = useDisplayArtwork(enabled ? track : undefined);
   if (!enabled) return null;
-  return <div className={`ambient ${art ? 'on' : ''}`} style={art ? { backgroundImage: `url("${art}")` } : undefined} aria-hidden />;
+  return (
+    <div className="ambient" aria-hidden>
+      <div className={`ambient-art ${art ? 'on' : ''}`} style={art ? { backgroundImage: `url("${art}")` } : undefined} />
+    </div>
+  );
 }
 
 /** "/" or Ctrl/⌘+K jumps to search from anywhere (except while typing). */

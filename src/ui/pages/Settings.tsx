@@ -308,7 +308,7 @@ export function SettingsPage() {
         <Row label="Tint the whole app" hint="Every screen takes on a little of your colour.">
           <Toggle label="Tint the whole app" checked={s.tintBackground} onChange={(v) => updateSettings({ tintBackground: v })} />
         </Row>
-        <Row label="Artwork colours behind the app" hint="A soft glow from the playing song's cover shows through the glass.">
+        <Row label="Artwork glow at the top of pages" hint="A soft glow from the playing song's cover shows through the glass.">
           <Toggle label="Artwork colours behind the app" checked={s.ambientArtwork} onChange={(v) => updateSettings({ ambientArtwork: v })} />
         </Row>
       </section>

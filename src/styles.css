@@ -101,10 +101,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-si
 .sidebar { box-shadow: var(--shadow-sm); }
 
 /* Blurred current artwork behind the whole app: the colour the glass picks up. */
-.ambient { position: fixed; inset: -20%; z-index: -1; background: center / cover; filter: blur(90px) saturate(1.6); opacity: 0; transform: scale(1.1); transition: opacity 1.2s ease; pointer-events: none; }
-.ambient.on { opacity: .45; }
-[data-theme=light] .ambient.on { opacity: .28; }
-.ambient::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 0%, var(--bg) 72%); }
+/* Top glow: the current cover, heavily blurred, fading out down the page. Without a song,
+   a soft wash of the accent. It scrolls away with the page so content stays on a calm base. */
+.ambient { position: absolute; top: 0; left: 0; right: 0; height: 620px; z-index: -1; overflow: hidden; pointer-events: none; background: radial-gradient(70% 90% at 35% -10%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%); -webkit-mask: linear-gradient(180deg, #000 25%, transparent); mask: linear-gradient(180deg, #000 25%, transparent); }
+.ambient-art { position: absolute; inset: -140px -100px 0; background: center / cover no-repeat; filter: blur(110px) saturate(1.6); opacity: 0; transform: scale(1.1); transition: opacity 1s ease; }
+.ambient-art.on { opacity: .6; }
+[data-theme=light] .ambient-art.on { opacity: .38; }
 
 /* ───────────────────────── layout ───────────────────────── */
 .app { position: relative; isolation: isolate; min-height: 100dvh; }
