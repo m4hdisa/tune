@@ -8,7 +8,7 @@ export const ACCENTS = [
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 5;
+const SETTINGS_VERSION = 6;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
@@ -19,7 +19,7 @@ const DEFAULT_SOURCES: SourceConfig[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
-  accent: '#2563eb',
+  accent: '#ffffff',
   tintBackground: false,
   ambientArtwork: true,
   playerStyle: 'classic',
@@ -61,6 +61,10 @@ export async function loadSettings() {
   if ((saved.version ?? 1) < 5 && ['#ff5c7a', '#ffffff'].includes(merged.accent.toLowerCase())) {
     // v5: default accent is blue (the rose from v4 was not wanted)
     merged = { ...merged, accent: '#2563eb' };
+  }
+  if ((saved.version ?? 1) < 6 && ['#2563eb', '#ff5c7a'].includes(merged.accent.toLowerCase())) {
+    // v6: back to the monochrome look (white accent) by request
+    merged = { ...merged, accent: '#ffffff' };
   }
   settingsStore.set(merged);
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });

@@ -830,3 +830,15 @@ input[type=range].vertical { accent-color: var(--accent); }
 /* now playing: the artwork as a heavily blurred glow across the top, fading into the dark stage */
 .np-bg { inset: -18% -12% auto; height: 80%; background-color: transparent; filter: blur(90px) saturate(1.4) brightness(1.15); opacity: .95; -webkit-mask: linear-gradient(180deg, #000 0%, rgba(0,0,0,.75) 30%, transparent 88%); mask: linear-gradient(180deg, #000 0%, rgba(0,0,0,.75) 30%, transparent 88%); }
 .np-bg::after { background: linear-gradient(180deg, rgba(9,9,11,.05) 0%, rgba(9,9,11,.35) 55%, rgba(9,9,11,.85) 100%); }
+
+/* ───────────────────────── glass menus ─────────────────────────
+   Sheets, menus and toasts are frosted glass: the page shows through, blurred.
+   Rows inside use translucent fills (not solid surfaces) so the glass reads.
+   Blur + saturation keep text on them at the same contrast as on --bg. */
+.sheet, .toast { -webkit-backdrop-filter: blur(40px) saturate(180%); backdrop-filter: blur(40px) saturate(180%); border: 1px solid var(--glass-edge); box-shadow: 0 24px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
+.sidebar, .player-bar, .mini-player, .tabbar { -webkit-backdrop-filter: blur(32px) saturate(170%); backdrop-filter: blur(32px) saturate(170%); }
+.sheet-backdrop { background: rgba(0, 0, 0, .28); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.menu-item { background: var(--fill); }
+.menu-item:hover { background: var(--fill-strong); }
+.menu-item + .menu-item::before { background: var(--line); }
+[data-theme=light] .sheet, [data-theme=light] .toast { box-shadow: 0 24px 60px rgba(9, 9, 11, .16), inset 0 1px 0 rgba(255, 255, 255, .7); }
