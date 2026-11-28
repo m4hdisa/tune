@@ -7,3 +7,14 @@ Thumbs.db
 .claude/settings.local.json
 .env
 .env.*
+
+# signing keys (back these up privately, never commit)
+signing/
+*.p12
+*.keystore
+*.jks
+
+# native build output
+src-tauri/target/
+src-tauri/gen/
+

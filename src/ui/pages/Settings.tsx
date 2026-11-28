@@ -9,6 +9,7 @@ import { toast } from '../../lib/toast';
 import type { PlayerStyle, SourceConfig, ThemeMode } from '../../lib/types';
 import { EQ_BANDS, EQ_LIMIT, EQ_PRESETS } from '../../player/eq';
 import { SOURCE_KINDS } from '../../sources/registry';
+import { isNativeApp } from '../../lib/platform';
 import { PageHeader, ProgressBar, Segmented, Toggle } from '../components';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronRight, IconPlus, IconRefresh, IconTrash } from '../icons';
 import { navigate } from '../router';
@@ -250,7 +251,7 @@ export function SettingsPage() {
     <div className="page">
       <PageHeader title="Settings" />
 
-      {!isStandalone() && (
+      {!isStandalone() && !isNativeApp() && (
         <section className="settings-section">
           <h2 className="section-title">Install</h2>
           {canInstall && installEvent ? (

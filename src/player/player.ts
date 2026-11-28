@@ -7,6 +7,7 @@ import { errorText, toast } from '../lib/toast';
 import type { RepeatMode, Track } from '../lib/types';
 import { getSource } from '../sources/registry';
 import { Equalizer } from './eq';
+import * as media from './mediaSession';
 
 export interface PlayerState {
   queue: Track[];
@@ -479,56 +480,30 @@ class Player {
   /* ───────────── media session (lock screen / notification) ───────────── */
 
   private bindMediaSession() {
-    const ms = navigator.mediaSession;
-    if (!ms) return;
-    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(action, handler);
-      } catch {
-        /* unsupported action */
-      }
-    };
-    set('play', () => this.play());
-    set('pause', () => this.pause());
-    set('previoustrack', () => this.prev());
-    set('nexttrack', () => void this.next());
-    set('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));
-    set('seekbackward', (d) => this.seek(this.audio.currentTime - (d.seekOffset ?? 10)));
-    set('seekforward', (d) => this.seek(this.audio.currentTime + (d.seekOffset ?? 10)));
-    set('stop', () => this.pause());
+    media.setActionHandler('play', () => this.play());
+    media.setActionHandler('pause', () => this.pause());
+    media.setActionHandler('previoustrack', () => this.prev());
+    media.setActionHandler('nexttrack', () => void this.next());
+    media.setActionHandler('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));
+    media.setActionHandler('seekbackward', (d) => this.seek(this.audio.currentTime - (d.seekOffset ?? 10)));
+    media.setActionHandler('seekforward', (d) => this.seek(this.audio.currentTime + (d.seekOffset ?? 10)));
+    media.setActionHandler('stop', () => this.pause());
   }
 
   private async updateMetadata(track: Track) {
-    const ms = navigator.mediaSession;
-    if (!ms || typeof MediaMetadata === 'undefined') return;
     const art = await artworkUrl(track);
-    ms.metadata = new MediaMetadata({
-      title: track.title,
-      artist: track.artist,
-      album: track.album ?? '',
-      artwork: art ? [{ src: art, sizes: '512x512' }] : [{ src: new URL('icons/icon-512.png', document.baseURI).href, sizes: '512x512', type: 'image/png' }],
-    });
+    media.setMetadata({ title: track.title, artist: track.artist, album: track.album ?? '', artwork: art });
     document.title = `${track.title} · ${track.artist}`;
   }
 
   private updatePositionState(force = false) {
-    const ms = navigator.mediaSession;
-    if (!ms?.setPositionState) return;
     const now = Date.now();
     if (!force && now - this.lastPositionState < 4000) return;
     this.lastPositionState = now;
+    media.setPlaybackState(this.audio.paused ? 'paused' : 'playing');
     const duration = this.duration();
     if (!duration) return;
-    try {
-      ms.setPositionState({
-        duration,
-        position: Math.min(this.audio.currentTime, duration),
-        playbackRate: this.audio.playbackRate || 1,
-      });
-    } catch {
-      /* ignore invalid state during track switches */
-    }
-    ms.playbackState = this.audio.paused ? 'paused' : 'playing';
+    media.setPositionState(duration, Math.min(this.audio.currentTime, duration), this.audio.playbackRate || 1);
   }
 
   /* ───────────── settings + persistence ───────────── */

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">tune</string>
+    <string name="title_activity_main">tune</string>
+    <string name="package_name">io.github.m4hdisa.tune</string>
+    <string name="custom_url_scheme">io.github.m4hdisa.tune</string>
+</resources>

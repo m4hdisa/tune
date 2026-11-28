@@ -70,3 +70,23 @@ Remote sources must send CORS headers (`Access-Control-Allow-Origin`) so songs c
 - **Spotify import**: create an app at developer.spotify.com, add the Redirect URI shown in Settings (Spotify accepts
   `https://…` or `http://127.0.0.1:…`, not `localhost`), and paste the Client ID in Settings.
 - **YouTube import**: YouTube Data API v3 key in Settings (metadata only).
+
+## Installable apps (no hosting needed)
+
+Push a version tag and GitHub Actions builds the apps and attaches them to a **GitHub Release**:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+| Platform | Built with | File |
+|---|---|---|
+| Android | Capacitor (`android/`) | `tune-<version>-android.apk`, signed with the release key |
+| Windows | Tauri (`src-tauri/`) | `tune_<version>_x64-setup.exe`, `.msi` |
+| macOS | Tauri | `tune_<version>_universal.dmg` (not notarised: right-click → Open the first time) |
+| Linux | Tauri | `.AppImage`, `.deb`, `.rpm` |
+| iPhone | PWA | open the website in Safari → Share → Add to Home Screen |
+
+The Android app uses a native media session (foreground service) so music keeps playing with the screen off.
+Android release signing reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+from repository secrets. Keep a private backup of the key: Android only accepts updates signed with the same key.

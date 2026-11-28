@@ -3,6 +3,7 @@ import { App } from './App';
 import { handleSpotifyRedirect } from './import/spotify';
 import { loadLibrary } from './lib/library';
 import { libraryStore } from './lib/libraryState';
+import { isNativeApp } from './lib/platform';
 import { loadSettings } from './lib/settings';
 import { initTheme } from './lib/theme';
 import { errorText, toast } from './lib/toast';
@@ -13,7 +14,9 @@ import '@fontsource-variable/vazirmatn';
 import './styles.css';
 
 function registerServiceWorker() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // Installed apps ship their files inside the package: no service worker needed
+  // (downloads then play from blob: URLs read out of the same media cache).
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator) || isNativeApp()) return;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading) return;
