@@ -41,9 +41,9 @@ export function applyTheme() {
   const root = document.documentElement;
 
   // Zinc neutrals, layered surfaces, contrast-checked text (on --bg):
-  //   dark  fg #fafafa 19:1 · fg-dim #a1a1aa 7.8:1 · fg-faint #71717a 4.2:1 (non-essential only)
-  //   light fg #09090b 19:1 · fg-dim #52525b 7.4:1 · fg-faint #71717a 4.6:1
-  const base = dark ? '#09090b' : '#f7f7f8';
+  //   dark  fg #fff 20:1 · fg-dim #babac4 10.5:1 · fg-faint #8d8d98 6.2:1; surfaces step ~6% each
+  //   light fg #000 19:1 · fg-dim #45454d 9:1 · fg-faint #64646d 5.5:1
+  const base = dark ? '#08080a' : '#f3f3f6';
   const bg = s.tintBackground ? mix(base, accent, dark ? 0.06 : 0.05) : base;
 
   // Accent: fill for buttons/selection; text version nudged until it reads at 4.5:1 or better.
@@ -55,36 +55,36 @@ export function applyTheme() {
   const vars: Record<string, string> = dark
     ? {
         '--bg': bg,
-        '--surface': '#111114',
-        '--surface-2': '#18181c',
-        '--surface-3': '#222227',
-        '--line': 'rgba(255,255,255,.07)',
-        '--line-strong': 'rgba(255,255,255,.12)',
-        '--fg': '#fafafa',
-        '--fg-dim': '#a1a1aa',
-        '--fg-faint': '#71717a',
-        '--fill': 'rgba(255,255,255,.06)',
-        '--fill-strong': 'rgba(255,255,255,.1)',
+        '--surface': '#17171b',
+        '--surface-2': '#212126',
+        '--surface-3': '#2d2d34',
+        '--line': 'rgba(255,255,255,.1)',
+        '--line-strong': 'rgba(255,255,255,.17)',
+        '--fg': '#ffffff',
+        '--fg-dim': '#babac4',
+        '--fg-faint': '#8d8d98',
+        '--fill': 'rgba(255,255,255,.08)',
+        '--fill-strong': 'rgba(255,255,255,.14)',
         '--shadow': '0 16px 40px rgba(0,0,0,.55)',
         '--shadow-sm': '0 4px 14px rgba(0,0,0,.45)',
         '--overlay': 'rgba(0,0,0,.62)',
         // frosted glass: dense enough that text on it keeps the same contrast as on --bg
-        '--glass': 'rgba(17,17,20,.66)',
-        '--glass-strong': 'rgba(17,17,20,.84)',
-        '--glass-edge': 'rgba(255,255,255,.09)',
+        '--glass': 'rgba(23,23,27,.82)',
+        '--glass-strong': 'rgba(23,23,27,.92)',
+        '--glass-edge': 'rgba(255,255,255,.12)',
       }
     : {
         '--bg': bg,
         '--surface': '#ffffff',
-        '--surface-2': '#f1f1f3',
-        '--surface-3': '#e6e6ea',
-        '--line': 'rgba(9,9,11,.07)',
-        '--line-strong': 'rgba(9,9,11,.12)',
-        '--fg': '#09090b',
-        '--fg-dim': '#52525b',
-        '--fg-faint': '#71717a',
-        '--fill': 'rgba(9,9,11,.045)',
-        '--fill-strong': 'rgba(9,9,11,.08)',
+        '--surface-2': '#ececf0',
+        '--surface-3': '#dedee4',
+        '--line': 'rgba(9,9,11,.1)',
+        '--line-strong': 'rgba(9,9,11,.18)',
+        '--fg': '#000000',
+        '--fg-dim': '#45454d',
+        '--fg-faint': '#64646d',
+        '--fill': 'rgba(9,9,11,.06)',
+        '--fill-strong': 'rgba(9,9,11,.11)',
         '--shadow': '0 16px 40px rgba(9,9,11,.12)',
         '--shadow-sm': '0 4px 14px rgba(9,9,11,.07)',
         '--overlay': 'rgba(9,9,11,.35)',

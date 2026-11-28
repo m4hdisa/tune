@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Track } from '../lib/types';
+import { lookupArtwork } from '../lib/artwork';
 import { artworkUrl } from '../player/player';
 
 /** Resolves a track's artwork (remote URL or on-device file) to an <img> src. */
@@ -72,4 +73,21 @@ export function formatTotal(sec: number) {
   const m = Math.round(sec / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/** Like useArtwork, but falls back to the iTunes cover lookup (as Cover does) when the track has none. */
+export function useDisplayArtwork(track: Track | undefined) {
+  const own = useArtwork(track);
+  const [found, setFound] = useState<string | null>(null);
+  const live = !!track?.extra?.live;
+  useEffect(() => {
+    setFound(null);
+    if (own || live || !track?.title) return;
+    let alive = true;
+    void lookupArtwork({ title: track.title, artist: track.artist, duration: track.duration }).then((u) => alive && setFound(u));
+    return () => {
+      alive = false;
+    };
+  }, [own, live, track?.title, track?.artist]);
+  return own ?? found;
 }

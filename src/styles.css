@@ -14,23 +14,23 @@
 
 :root {
   /* defaults before theme.ts runs; theme.ts owns the real values */
-  --bg: #09090b;
-  --surface: #111114;
-  --surface-2: #18181c;
-  --surface-3: #222227;
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --bg: #08080a;
+  --surface: #17171b;
+  --surface-2: #212126;
+  --surface-3: #2d2d34;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.17);
   --bg-elev: var(--surface);
   --bg-elev-2: var(--surface-2);
   --separator: var(--line-strong);
   --group: var(--surface);
-  --fg: #fafafa;
-  --fg-dim: #a1a1aa;
-  --fg-faint: #71717a;
+  --fg: #ffffff;
+  --fg-dim: #babac4;
+  --fg-faint: #8d8d98;
   --fill: rgba(255, 255, 255, 0.06);
   --fill-strong: rgba(255, 255, 255, 0.1);
-  --glass: rgba(17, 17, 20, 0.66);
-  --glass-strong: rgba(17, 17, 20, 0.84);
+  --glass: rgba(23, 23, 27, 0.82);
+  --glass-strong: rgba(23, 23, 27, 0.92);
   --glass-edge: rgba(255, 255, 255, 0.09);
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.45);
@@ -740,7 +740,7 @@ input[type=range].vertical { accent-color: var(--accent); }
 .side-link.active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent-text); }
 
 /* now playing sits over blurred artwork: brighter secondary text to stay above 4.5:1 */
-.now-playing { --fg-dim: rgba(255, 255, 255, .74); --fg-faint: rgba(255, 255, 255, .52); --glass: rgba(20, 20, 24, .38); --glass-edge: rgba(255, 255, 255, .14); --surface-2: rgba(255, 255, 255, .1); --surface-3: rgba(255, 255, 255, .16); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .16); }
+.now-playing { --fg-dim: rgba(255, 255, 255, .8); --fg-faint: rgba(255, 255, 255, .6); --glass: rgba(20, 20, 24, .38); --glass-edge: rgba(255, 255, 255, .14); --surface-2: rgba(255, 255, 255, .1); --surface-3: rgba(255, 255, 255, .16); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .16); }
 
 /* ───────────────────────── now playing v2 ─────────────────────────
    Dark stage over the artwork: heavier scrim so white text stays above 7:1,
@@ -824,3 +824,7 @@ input[type=range].vertical { accent-color: var(--accent); }
 .station.skeleton { pointer-events: none; }
 .station.skeleton .station-art { animation: pulse 1.4s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 60ms); }
 @media (max-width: 640px) { .station-grid { grid-template-columns: 1fr; } }
+
+/* now playing: the artwork as a heavily blurred glow across the top, fading into the dark stage */
+.np-bg { inset: -18% -12% auto; height: 80%; background-color: transparent; filter: blur(90px) saturate(1.4) brightness(1.15); opacity: .95; -webkit-mask: linear-gradient(180deg, #000 0%, rgba(0,0,0,.75) 30%, transparent 88%); mask: linear-gradient(180deg, #000 0%, rgba(0,0,0,.75) 30%, transparent 88%); }
+.np-bg::after { background: linear-gradient(180deg, rgba(9,9,11,.05) 0%, rgba(9,9,11,.35) 55%, rgba(9,9,11,.85) 100%); }

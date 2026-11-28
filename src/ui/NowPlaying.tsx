@@ -8,7 +8,7 @@ import { createStore, useStore } from '../lib/store';
 import type { Lyrics, Track } from '../lib/types';
 import { player, playerStore, timeStore, volumeSupported } from '../player/player';
 import { closeSheet, Cover, MenuItem, openSheet, TrackMenu } from './components';
-import { formatTime, useArtwork, useMediaQuery } from './hooks';
+import { formatTime, useDisplayArtwork, useMediaQuery } from './hooks';
 import {
   IconArrowDown,
   IconArrowUp,
@@ -506,7 +506,7 @@ export function NowPlaying() {
   const context = useStore(playerStore, (s) => s.context);
   const style = useStore(settingsStore, (s) => s.playerStyle);
   const wide = useMediaQuery('(min-width: 900px)');
-  const art = useArtwork(track);
+  const art = useDisplayArtwork(track);
 
   useEffect(() => {
     if (open && !track) closeNowPlaying();
