@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
   accent: ACCENTS[0],
   tintBackground: false,
+  ambientArtwork: false,
   playerStyle: 'classic',
   autoplay: true,
   autoDownloadLiked: true,

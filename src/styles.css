@@ -79,47 +79,64 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-si
 .error-text { color: var(--danger); font-size: 14px; }
 
 /* ───────────────────────── liquid glass ─────────────────────────
-   Web approximation of Apple's Liquid Glass (no official web version exists):
-   - clear glass: light blur + strong saturation, so colour behind glows through
-   - specular sheen on the upper half (light from above)
-   - gradient rim drawn with a masked 1px border: bright where light hits (top-left),
-     faint on the far edge, like the edge of a lens
-   - inner glow + soft drop shadow for thickness
-   Surfaces set --glass-fill to choose clear (default) or the denser variant. */
-:root { --glass-blur: 18px; --glass-sheen: .1; --rim-a: .55; --rim-b: .08; --rim-c: .2; --glass-inner: .05; }
-[data-theme=light] { --glass-blur: 22px; --glass-sheen: .55; --rim-a: .95; --rim-b: .35; --rim-c: .7; --glass-inner: .22; }
+   Web approximation of Apple's Liquid Glass (there is no official web version).
+   Built to read as glass even over a flat background:
+   - specular light spot (top-left) + light-to-shade gradient = a curved surface
+   - bright top lip and a gradient rim (1.5px) = the lens edge catching light
+   - a thin glint along the top edge (::after)
+   - inner shade at the bottom = thickness
+   - clear backdrop (light blur, strong saturation) so content behind shows through
+   Surfaces set --glass-fill to pick clear (default) or the denser variant. */
+:root { --glass-blur: 16px; --spec: .16; --rim-a: .8; --rim-b: .12; --rim-c: .38; --shade: .42; --glass-inner: .06; }
+[data-theme=light] { --glass-blur: 20px; --spec: .75; --rim-a: 1; --rim-b: .5; --rim-c: .9; --shade: .1; --glass-inner: .35; }
 .player-bar, .sheet, .toast { --glass-fill: var(--glass-strong); }
 
 .glass, .sidebar, .tabbar, .mini-player, .player-bar, .sheet, .toast, .np-bottom {
   position: relative;
   isolation: isolate;
   background:
-    linear-gradient(180deg, rgba(255,255,255,var(--glass-sheen)) 0%, rgba(255,255,255,0) 48%),
+    radial-gradient(130% 70% at 18% -10%, rgba(255,255,255,var(--spec)) 0%, rgba(255,255,255,0) 55%),
+    linear-gradient(180deg, rgba(255,255,255,calc(var(--spec) * .55)) 0%, rgba(255,255,255,0) 42%, rgba(0,0,0,calc(var(--shade) * .3)) 100%),
     var(--glass-fill, var(--glass));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(1.05);
-  backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.08);
+  backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.08);
   border: 0;
   box-shadow:
-    inset 0 1px 1px rgba(255,255,255,var(--rim-c)),
-    inset 0 -1px 1px rgba(255,255,255,var(--rim-b)),
-    inset 0 0 28px rgba(255,255,255,var(--glass-inner)),
+    inset 0 1.5px 0 rgba(255,255,255,var(--rim-a)),
+    inset 0 -1px 0 rgba(255,255,255,var(--rim-b)),
+    inset 0 -14px 26px -16px rgba(0,0,0,var(--shade)),
+    inset 0 0 22px rgba(255,255,255,var(--glass-inner)),
     var(--shadow);
 }
+/* the lens rim: bright where the light hits, fading round the far side */
 .glass::before, .sidebar::before, .tabbar::before, .mini-player::before, .player-bar::before, .sheet::before, .toast::before, .np-bottom::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  padding: 1px;
+  padding: 1.5px;
   border-radius: inherit;
   background: linear-gradient(135deg,
     rgba(255,255,255,var(--rim-a)) 0%,
-    rgba(255,255,255,var(--rim-b)) 32%,
-    rgba(255,255,255,0) 58%,
+    rgba(255,255,255,var(--rim-b)) 30%,
+    rgba(255,255,255,0) 55%,
     rgba(255,255,255,var(--rim-c)) 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+/* glint: a thin streak of light along the top edge */
+.glass::after, .sidebar::after, .tabbar::after, .mini-player::after, .player-bar::after, .sheet::after, .np-bottom::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 1px;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,calc(var(--rim-a) * .9)), transparent);
   pointer-events: none;
 }
 

@@ -100,6 +100,8 @@ export interface Settings {
   themeMode: ThemeMode;
   accent: string;
   tintBackground: boolean;
+  /** Blurred colours of the playing song's artwork behind the whole app. */
+  ambientArtwork: boolean;
   playerStyle: PlayerStyle;
   autoplay: boolean;
   /** Liking a song also downloads it for offline listening. */

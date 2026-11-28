@@ -212,8 +212,10 @@ function Sidebar({ route }: { route: string }) {
 
 /** Soft, blurred copy of the current artwork behind everything: gives the glass something to refract. */
 function Ambient() {
+  const enabled = useStore(settingsStore, (s) => s.ambientArtwork);
   const track = useStore(playerStore, (s) => s.queue[s.index]);
-  const art = useArtwork(track);
+  const art = useArtwork(enabled ? track : undefined);
+  if (!enabled) return null;
   return <div className={`ambient ${art ? 'on' : ''}`} style={art ? { backgroundImage: `url("${art}")` } : undefined} aria-hidden />;
 }
 
