@@ -4,11 +4,11 @@ import type { Settings, SourceConfig } from './types';
 
 export const ACCENTS = [
   '#ffffff', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
-  '#22d3ee', '#38bdf8', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
+  '#22d3ee', '#38bdf8', '#2563eb', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 4;
+const SETTINGS_VERSION = 5;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
@@ -19,7 +19,7 @@ const DEFAULT_SOURCES: SourceConfig[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
-  accent: '#ff5c7a',
+  accent: '#2563eb',
   tintBackground: false,
   ambientArtwork: true,
   playerStyle: 'classic',
@@ -57,6 +57,10 @@ export async function loadSettings() {
   if ((saved.version ?? 1) < 4) {
     // v4: colour redesign. Artwork glow on; the plain white accent becomes rose (a picked colour is kept)
     merged = { ...merged, ambientArtwork: true, accent: merged.accent.toLowerCase() === '#ffffff' ? '#ff5c7a' : merged.accent };
+  }
+  if ((saved.version ?? 1) < 5 && ['#ff5c7a', '#ffffff'].includes(merged.accent.toLowerCase())) {
+    // v5: default accent is blue (the rose from v4 was not wanted)
+    merged = { ...merged, accent: '#2563eb' };
   }
   settingsStore.set(merged);
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });
