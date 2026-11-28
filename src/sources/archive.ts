@@ -40,13 +40,17 @@ function tidy(s: string) {
   return s
     .replace(/\.[a-z0-9]{2,4}$/i, '')
     .replace(/_/g, ' ')
-    .replace(/[([]\s*\d{2,3}\s*(?:kbps|k)?\s*[)\]]/gi, '')
+    .replace(/[([]\s*\d{2,3}\s*(?:kbps|kb|k)?\s*[)\]]/gi, '')
+    .replace(/[([]?\s*wiki\s*song\s*\d*(?:\.[a-z]{2,3})?\.?\s*[)\]]?/gi, '')
+    .replace(/^([^(]*)\)\s*$/, '$1')
     .replace(/\b\d{2,3}\s*kbps\b/gi, '')
     .replace(/دانلود\s*(?:آهنگ|اهنگ)?\s*(?:جدید)?/g, '')
     .replace(/\s*(?:www\.)?[a-z0-9-]+\.(?:com|ir|net|org)\b/gi, '')
+    .replace(/[\s\-–_|]*\bw{3}\.\S+/gi, '')
     .replace(/^\d{1,3}[\s.)-]+/, '')
+    .replace(/\s*[([]\s*$/, '')
     .replace(/\s{2,}/g, ' ')
-    .replace(/^[\s\-–_.]+|[\s\-–_.]+$/g, '')
+    .replace(/^[\s\-–_.]+|[\s\-–_.([]+$/g, '')
     .trim();
 }
 
@@ -65,6 +69,9 @@ function parseLength(v: string | undefined) {
 }
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** Spoken-word uploads that turn up for singer names (e.g. "Sattar" inside a preacher's name). */
+const NOT_MUSIC = /\b(quran|qur'?an|bayan|tafsir|khutba|sermon|lecture|audiobook|podcast|dua)\b|قرآن|سخنرانی|تفسیر/i;
 
 export const archiveSourceKind: SourceKindInfo = {
   kind: 'archive',
@@ -121,6 +128,12 @@ export const archiveSourceKind: SourceKindInfo = {
             if (known && artist === known && !split.artist) {
               const stripped = title.replace(new RegExp(`^${known.replace(/\s+/g, '[\\s_]+')}[\\s\\-–—_.,:|،*]*`, 'i'), '').trim();
               if (stripped) title = stripped;
+            }
+            // "Moein - Khoone Siavash" by Moein → "Khoone Siavash"
+            const cleanArtist = tidy(artist);
+            if (cleanArtist && title.toLowerCase().startsWith(`${cleanArtist.toLowerCase()} `)) {
+              const rest = title.slice(cleanArtist.length).replace(/^\s*[-–—:|]\s*/, '').trim();
+              if (rest && rest !== title.slice(cleanArtist.length).trim()) title = rest;
             }
             return {
               id: `${config.id}:${doc.identifier}/${f.name}`,
@@ -184,7 +197,17 @@ export const archiveSourceKind: SourceKindInfo = {
           searchItems('collection:(netlabels) OR collection:(etree)', 10, 'week desc').then((docs) => Promise.all(docs.map(itemTracks))),
         ]);
         return [
-          { title: 'Persian classics', tracks: persian.status === 'fulfilled' ? persian.value.map((g) => g[0]).filter(Boolean) : [] },
+          {
+            title: 'Persian classics',
+            tracks:
+              persian.status === 'fulfilled'
+                ? persian.value
+                    .map((g) => g[0])
+                    .filter(Boolean)
+                    // only songs by a known singer; drops lectures and other uploads that merely share a name
+                    .filter((t) => !NOT_MUSIC.test(`${t.title} ${t.album ?? ''}`) && !!detectKnownArtist(`${t.artist} ${t.title} ${t.album ?? ''}`))
+                : [],
+          },
           { title: 'Popular on Internet Archive', tracks: popular.status === 'fulfilled' ? popular.value.map((g) => g[0]).filter(Boolean) : [] },
         ].filter((s) => s.tracks.length);
       },

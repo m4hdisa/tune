@@ -742,16 +742,85 @@ input[type=range].vertical { accent-color: var(--accent); }
 /* now playing sits over blurred artwork: brighter secondary text to stay above 4.5:1 */
 .now-playing { --fg-dim: rgba(255, 255, 255, .74); --fg-faint: rgba(255, 255, 255, .52); --glass: rgba(20, 20, 24, .38); --glass-edge: rgba(255, 255, 255, .14); --surface-2: rgba(255, 255, 255, .1); --surface-3: rgba(255, 255, 255, .16); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .16); }
 
-/* ───────────────────────── sidebar: Persian radio ─────────────────────────
-   Compact: one row of round station marks, name in the tooltip. The playing
-   station gets an accent ring and a live dot (pulsing only while audio plays). */
-.side-radio { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 10px 2px; }
-.radio-chip { position: relative; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; transition: transform .15s var(--ease); }
-.radio-chip .cover { width: 30px !important; height: 30px !important; border-radius: 50% !important; box-shadow: inset 0 0 0 1px var(--line); }
-.radio-chip:hover { transform: scale(1.08); }
-.radio-chip:active { transform: scale(.94); }
-.radio-chip.live { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.side-live { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--fg-dim); box-shadow: 0 0 0 2px var(--surface); }
-.side-live.on { background: #ff453a; animation: live-blink 1.6s ease-in-out infinite; }
+/* ───────────────────────── now playing v2 ─────────────────────────
+   Dark stage over the artwork: heavier scrim so white text stays above 7:1,
+   one column for the song (art, title, transport), one panel for lyrics / up next. */
+.now-playing { background: #09090b; padding: calc(var(--safe-t) + 14px) 24px calc(var(--safe-b) + 16px); }
+.np-bg { filter: blur(90px) saturate(.9) brightness(.55); opacity: .7; }
+.np-bg::after { background: radial-gradient(120% 90% at 30% 20%, rgba(9,9,11,.25), rgba(9,9,11,.7) 60%, rgba(9,9,11,.9)); }
+.np-top { min-height: 44px; }
+.np-top .icon-btn { width: 40px; height: 40px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.1); }
+.np-top .icon-btn:hover { background: rgba(255,255,255,.16); }
+.np-context { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.np-context-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); }
+.np-context-name { max-width: 100%; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* transport: filled play button is the one primary action */
+.controls { padding: 0; }
+.controls .play-btn, .np-mini-head .play-btn { background: #fafafa; color: #09090b; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.controls .play-btn:hover, .np-mini-head .play-btn:hover { background: #fff; transform: scale(1.03); }
+.controls .icon-btn.big { color: #fafafa; }
+.controls .icon-btn:not(.big) { color: var(--fg-dim); }
+.controls .icon-btn.active { color: var(--accent-text); }
+.np-info .icon-btn { background: transparent; color: var(--fg-dim); }
+.np-info .icon-btn:hover { color: #fafafa; background: rgba(255,255,255,.1); }
+.np-info .icon-btn.active { color: #ff375f; }
+.seek input::-webkit-slider-runnable-track { height: 5px; }
+.seek input::-moz-range-track { height: 5px; }
+.seek-live-line { height: 5px; }
+.np-bottom { --glass: rgba(255,255,255,.06); border-color: rgba(255,255,255,.1); box-shadow: none; }
+
+@media (min-width: 900px) {
+  .now-playing { padding: 20px 32px 28px; }
+  .np-columns { grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); align-items: stretch; gap: 64px; max-width: 1240px; padding: 24px 8px 0; }
+  .np-left { justify-content: center; }
+  .np-player { max-width: 420px; gap: 20px; justify-content: center; }
+  .np-art { flex: 0 0 auto; max-height: none; padding: 0; }
+  .classic-art, .vinyl-stage { width: 100%; max-height: none; height: auto; }
+  .classic-art { transform: scale(.94); }
+  .classic-art .cover { border-radius: var(--r-md) !important; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+  .np-title { font-size: 26px; letter-spacing: -0.02em; }
+  .np-artist { font-size: 16px; }
+  .np-actions { display: flex; align-items: center; gap: 4px; }
+  .np-actions .volume { flex: 1; }
+  .np-actions .icon-btn { color: var(--fg-dim); }
+  .np-actions .icon-btn:hover { color: #fafafa; }
+  .np-right { display: flex; min-height: 0; overflow: visible; }
+}
+@media (min-width: 900px) and (max-height: 760px) { .np-player { max-width: 360px; gap: 14px; } }
+
+/* side panel: frosted card with tabs */
+.np-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; border-radius: var(--r-lg); background: rgba(9,9,11,.42); border: 1px solid rgba(255,255,255,.08); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); overflow: hidden; }
+.np-tabs { display: flex; gap: 4px; padding: 10px 10px 0; }
+.np-tabs button { height: 34px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--fg-dim); transition: background .2s, color .2s; }
+.np-tabs button:hover { color: #fafafa; }
+.np-tabs button.active { background: rgba(255,255,255,.12); color: #fafafa; }
+.np-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 0; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.np-panel-body .lyrics { height: 100%; }
+.np-panel-body .queue { padding-top: 4px; }
+.np-panel-body .queue-row:hover { background: rgba(255,255,255,.06); }
+
+/* live dot: shown next to "Radio" in the sidebar while a station is playing */
+.side-live { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: #ff453a; }
+.side-live.on { animation: live-blink 1.6s ease-in-out infinite; }
 @keyframes live-blink { 50% { opacity: .35; } }
-@media (min-width: 900px) and (max-width: 1179px) { .side-radio { justify-content: center; padding: 2px 0; } }
+@media (min-width: 900px) and (max-width: 1179px) { .side-link .side-live { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; } }
+
+/* ───────────────────────── radio page ─────────────────────────
+   Stations are logos, so they get round marks in a dense grid, name beside. */
+.station-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.station { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px 10px 10px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); text-align: left; transition: background .2s, border-color .2s, transform .15s var(--ease); }
+.station:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.station:active { transform: scale(.985); }
+.station.current { border-color: color-mix(in srgb, var(--accent-text) 55%, transparent); background: var(--accent-soft); }
+.station-art { position: relative; flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%; background: var(--surface-3); }
+.station-art .cover { width: 52px !important; height: 52px !important; border-radius: 50% !important; box-shadow: inset 0 0 0 1px var(--line); }
+.station-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; opacity: 0; transition: opacity .2s; }
+.station:hover .station-play, .station.current .station-play { opacity: 1; }
+.station-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.station-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station-sub { font-size: 13px; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station-live { color: var(--accent-text); font-weight: 600; }
+.station.skeleton { pointer-events: none; }
+.station.skeleton .station-art { animation: pulse 1.4s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 60ms); }
+@media (max-width: 640px) { .station-grid { grid-template-columns: 1fr; } }

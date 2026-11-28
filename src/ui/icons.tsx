@@ -52,6 +52,7 @@ import {
   User,
   Waveform,
   X,
+  Radio,
   type Icon as PhosphorIcon,
   type IconWeight,
 } from '@phosphor-icons/react';
@@ -121,3 +122,5 @@ export const IconSun = make(Sun, 'fill');
 export const IconMoonFill = make(Moon, 'fill');
 export const IconDownloadBold = make(DownloadSimple, 'bold');
 export const IconCloudSlash = make(CloudSlash, 'fill');
+export const IconRadio = make(Radio);
+export const IconRadioBold = make(Radio, 'fill');

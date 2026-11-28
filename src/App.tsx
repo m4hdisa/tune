@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { kvGet, kvSet } from './lib/db';
+import { useEffect, useMemo } from 'react';
 import { createPlaylist, isMissing, libraryStore } from './lib/library';
 import { settingsStore, updateSettings } from './lib/settings';
 import { useStore } from './lib/store';
-import type { Track } from './lib/types';
-import { player, playerStore } from './player/player';
-import { getSources } from './sources/registry';
-import { Cover, SheetHost, Toasts } from './ui/components';
+import { playerStore } from './player/player';
+import { SheetHost, Toasts } from './ui/components';
 import { useArtwork, useMediaQuery } from './ui/hooks';
 import {
   IconCloudSlash,
@@ -15,12 +12,13 @@ import {
   IconHeartFill,
   IconHome,
   IconHomeBold,
-  IconImport,
   IconImportBold,
   IconLibrary,
   IconMoonFill,
   IconNote,
   IconPlus,
+  IconRadio,
+  IconRadioBold,
   IconSearch,
   IconSettingBold,
   IconSettings,
@@ -29,6 +27,7 @@ import {
 import { MiniPlayer, NowPlaying } from './ui/NowPlaying';
 import { HomePage, LibraryPage, PlaylistCover, SearchPage } from './ui/pages/Browse';
 import { ImportPage } from './ui/pages/Import';
+import { RadioPage } from './ui/pages/Radio';
 import { MissingPage, PlaylistPage } from './ui/pages/Playlist';
 import { EqualizerPage, SettingsPage } from './ui/pages/Settings';
 import { match, navigate, useRoute } from './ui/router';
@@ -44,6 +43,7 @@ function Page({ route }: { route: string }) {
   }
   if ((m = match('/playlist/:id', route))) return <PlaylistPage id={m.id} />;
   if (route.startsWith('/import')) return <ImportPage />;
+  if (route === '/radio') return <RadioPage />;
   if (route === '/missing') return <MissingPage />;
   if (route === '/settings/eq') return <EqualizerPage />;
   if (route === '/settings') return <SettingsPage />;
@@ -55,7 +55,7 @@ const NAV = [
   { path: '/', label: 'Home', icon: IconHome },
   { path: '/search', label: 'Search', icon: IconSearch },
   { path: '/library', label: 'Library', icon: IconLibrary },
-  { path: '/import', label: 'Import', icon: IconImport },
+  { path: '/radio', label: 'Radio', icon: IconRadio },
   { path: '/settings', label: 'Settings', icon: IconSettings },
 ];
 
@@ -73,12 +73,14 @@ function SideLink({
   icon,
   label,
   count,
+  live,
   onClick,
 }: {
   active?: boolean;
   icon: React.ReactNode;
   label: string;
   count?: number;
+  live?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -92,42 +94,14 @@ function SideLink({
       <span className="side-text" dir="auto">
         {label}
       </span>
+      {live && <span className="side-live on" aria-label="Playing" />}
       {count !== undefined && count > 0 && <span className="side-count">{count}</span>}
     </button>
   );
 }
 
-/** Top Persian radio stations for the sidebar (cached so they show offline / instantly). */
-let radioMemo: Track[] | null = null;
-function usePersianRadio(limit = 10) {
-  const [stations, setStations] = useState<Track[]>(radioMemo ?? []);
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      if (!radioMemo) {
-        const saved = await kvGet<Track[]>('sidebar:persian-radio');
-        if (saved?.length && alive) setStations(saved.slice(0, limit));
-      }
-      const radio = getSources().find((s) => s.kind === 'radio');
-      if (!radio?.browse || !navigator.onLine) return;
-      const shelves = await radio.browse().catch(() => []);
-      const persian = shelves.find((s) => /persian/i.test(s.title))?.tracks ?? [];
-      if (!persian.length) return;
-      radioMemo = persian;
-      void kvSet('sidebar:persian-radio', persian);
-      if (alive) setStations(persian.slice(0, limit));
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [limit]);
-  return stations;
-}
-
 function Sidebar({ route }: { route: string }) {
-  const stations = usePersianRadio();
-  const playingId = useStore(playerStore, (s) => s.queue[s.index]?.id);
-  const isPlaying = useStore(playerStore, (s) => s.playing);
+  const radioLive = useStore(playerStore, (s) => !!s.queue[s.index]?.extra?.live && s.playing);
   const { tracks, playlists } = useStore(libraryStore);
   const themeMode = useStore(settingsStore, (s) => s.themeMode);
   const dark = useMediaQuery('(prefers-color-scheme: dark)');
@@ -166,6 +140,13 @@ function Sidebar({ route }: { route: string }) {
       <div className="side-scroll">
         <nav className="side-group" aria-label="Browse">
           <SideLink active={route === '/'} icon={<IconHomeBold size={18} />} label="Discover" onClick={() => navigate('/')} />
+          <SideLink
+            active={route === '/radio'}
+            icon={<IconRadioBold size={18} />}
+            label="Radio"
+            live={radioLive}
+            onClick={() => navigate('/radio')}
+          />
           <SideLink active={route.startsWith('/import')} icon={<IconImportBold size={18} />} label="Import" onClick={() => navigate('/import')} />
         </nav>
 
@@ -186,33 +167,6 @@ function Sidebar({ route }: { route: string }) {
             <SideLink active={route === '/missing'} icon={<IconCloudSlash size={18} />} label="Missing" count={missing} onClick={() => navigate('/missing')} />
           )}
         </nav>
-
-        {stations.length > 0 && (
-          <>
-            <div className="side-heading">
-              <span>Persian radio</span>
-            </div>
-            <nav className="side-radio" aria-label="Persian radio">
-              {stations.map((st, i) => {
-                const live = st.id === playingId;
-                const name = st.title.replace(/\s*\((?:https? stream|[^)]*stream)\)\s*/i, '');
-                return (
-                  <button
-                    key={st.id}
-                    className={`radio-chip ${live ? 'live' : ''}`}
-                    title={live ? `${name} (${isPlaying ? 'playing' : 'paused'})` : name}
-                    aria-label={name}
-                    aria-pressed={live && isPlaying}
-                    onClick={() => (live ? player.toggle() : player.playTracks(stations, i, 'Persian radio'))}
-                  >
-                    <Cover track={st} size={30} radius={15} />
-                    {live && <span className={`side-live ${isPlaying ? 'on' : ''}`} aria-hidden />}
-                  </button>
-                );
-              })}
-            </nav>
-          </>
-        )}
 
         <div className="side-heading">
           <span>Playlists</span>

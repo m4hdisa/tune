@@ -19,6 +19,22 @@ export async function loadLibrary() {
     tracks: Object.fromEntries(tracks.map((t) => [t.id, t])),
     playlists: Object.fromEntries(playlists.map((p) => [p.id, p])),
   });
+  void purgeDemoData();
+}
+
+/**
+ * Early builds shipped a "Demo catalog" of synthesized sample songs. It is gone now;
+ * remove any of its songs still in the library (and from playlists) so only real music shows.
+ */
+async function purgeDemoData() {
+  const isDemo = (id?: string) => !!id && id.startsWith('demo:');
+  const { tracks, playlists } = libraryStore.get();
+  const demoIds = Object.keys(tracks).filter(isDemo);
+  for (const id of demoIds) await deleteTrack(id);
+  for (const p of Object.values(playlists)) {
+    const items = p.items.filter((it) => !isDemo(it.trackId));
+    if (items.length !== p.items.length) await updatePlaylist(p.id, { items });
+  }
 }
 
 /* ───────────────────────── tracks ───────────────────────── */

@@ -79,7 +79,7 @@ async function cacheFirst(request) {
   try {
     const response = await fetch(request);
     // Cache same-origin static files we did not know about at build time.
-    if (response.ok && response.type === 'basic' && !new URL(request.url).pathname.includes('/demo/')) {
+    if (response.ok && response.type === 'basic') {
       cache.put(request, response.clone());
     }
     return response;

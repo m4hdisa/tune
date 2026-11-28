@@ -9,7 +9,6 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
     "icons": "node scripts/make-icons.mjs",
-    "demo": "node scripts/make-demo.mjs",
     "icons:android": "node scripts/make-android-assets.mjs",
     "android:sync": "npm run build && cap sync android",
     "desktop:dev": "tauri dev",

@@ -514,8 +514,10 @@ export function NowPlaying() {
 
   if (!open || !track) return null;
 
+  const live = !!track.extra?.live;
   const setView = (v: View) => nowPlayingStore.set((s) => ({ ...s, view: s.view === v && !wide ? 'player' : v }));
-  const sideView: View = wide ? (view === 'player' ? 'lyrics' : view) : view;
+  // live radio has no lyrics: the side panel opens on the station list instead
+  const sideView: View = wide ? (view === 'player' ? (live ? 'queue' : 'lyrics') : view) : view;
 
   const playerColumn = (
     <div className="np-player">
@@ -530,9 +532,44 @@ export function NowPlaying() {
           {track.liked ? <IconHeartFill size={24} /> : <IconHeart size={24} />}
         </button>
       </div>
-      <SeekBar live={!!track.extra?.live} />
+      <SeekBar live={live} />
       <Controls />
-      <VolumeBar />
+      {wide ? (
+        <div className="np-actions">
+          <VolumeBar />
+          <button className="icon-btn subtle" aria-label="Sleep timer" title="Sleep timer" onClick={() => openSheet(<SleepMenu />, 'Sleep timer')}>
+            <IconMoon size={18} />
+            <SleepBadge />
+          </button>
+          <button
+            className="icon-btn subtle"
+            aria-label="Equalizer"
+            title="Equalizer"
+            onClick={() => {
+              closeNowPlaying();
+              setTimeout(() => navigate('/settings/eq'), 50);
+            }}
+          >
+            <IconEq size={18} />
+          </button>
+        </div>
+      ) : (
+        <VolumeBar />
+      )}
+    </div>
+  );
+
+  const sidePanel = (
+    <div className="np-panel">
+      <div className="np-tabs" role="tablist" aria-label="Side panel">
+        <button role="tab" aria-selected={sideView === 'lyrics'} className={sideView === 'lyrics' ? 'active' : ''} onClick={() => setView('lyrics')}>
+          Lyrics
+        </button>
+        <button role="tab" aria-selected={sideView === 'queue'} className={sideView === 'queue' ? 'active' : ''} onClick={() => setView('queue')}>
+          {live ? 'Stations' : 'Up next'}
+        </button>
+      </div>
+      <div className="np-panel-body">{sideView === 'queue' ? <QueueView /> : <LyricsView track={track} />}</div>
     </div>
   );
 
@@ -570,8 +607,8 @@ export function NowPlaying() {
           <IconChevronDown size={26} />
         </button>
         <div className="np-context">
-          <div className="dim small">PLAYING FROM</div>
-          <div className="np-context-name">{context || 'Your library'}</div>
+          <span className="np-context-label">Playing from</span>
+          <span className="np-context-name" dir="auto">{context || 'Your library'}</span>
         </div>
         <button className="icon-btn" aria-label="More" onClick={() => openSheet(<TrackMenu track={track} />, track.title)}>
           <IconMore size={22} />
@@ -580,11 +617,8 @@ export function NowPlaying() {
 
       {wide ? (
         <div className="np-columns">
-          <div className="np-left">
-            {playerColumn}
-            {bottomBar}
-          </div>
-          <div className="np-right">{sideView === 'queue' ? <QueueView /> : <LyricsView track={track} />}</div>
+          <div className="np-left">{playerColumn}</div>
+          <div className="np-right">{sidePanel}</div>
         </div>
       ) : (
         <div className="np-mobile">

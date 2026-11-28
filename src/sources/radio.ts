@@ -52,7 +52,7 @@ export const radioSourceKind: SourceKindInfo = {
         id: `${config.id}:${s.stationuuid}`,
         sourceId: config.id,
         sourceTrackId: s.stationuuid,
-        title: s.name.trim(),
+        title: s.name.replace(/\s*\((?:https?\s*)?stream\)\s*/i, ' ').replace(/\s{2,}/g, ' ').trim() || s.name.trim(),
         artist: [s.country, tag].filter(Boolean).join(' · ') || 'Live radio',
         artworkKey: s.favicon?.startsWith('https://') ? s.favicon : undefined,
         offline: false,

@@ -8,14 +8,13 @@ export const ACCENTS = [
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
   { id: 'audius', kind: 'audius', name: 'Audius', enabled: true, options: {} },
   { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: true, options: {} },
   { id: 'radio', kind: 'radio', name: 'Internet radio', enabled: true, options: {} },
-  { id: 'demo', kind: 'catalog', name: 'Demo catalog', enabled: false, options: { url: './demo/manifest.json' } },
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -53,6 +52,8 @@ export async function loadSettings() {
       playerStyle: 'classic',
     };
   }
+  // v3: the demo catalog of sample songs was removed
+  merged = { ...merged, sources: merged.sources.filter((x) => x.id !== 'demo') };
   settingsStore.set(merged);
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });
 }
