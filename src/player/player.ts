@@ -8,6 +8,7 @@ import type { RepeatMode, Track } from '../lib/types';
 import { getSource } from '../sources/registry';
 import { Equalizer } from './eq';
 import * as media from './mediaSession';
+import { lookupArtwork } from '../lib/artwork';
 
 export interface PlayerState {
   queue: Track[];
@@ -491,7 +492,7 @@ class Player {
   }
 
   private async updateMetadata(track: Track) {
-    const art = await artworkUrl(track);
+    const art = (await artworkUrl(track)) ?? (track.extra?.live ? null : await lookupArtwork(track));
     media.setMetadata({ title: track.title, artist: track.artist, album: track.album ?? '', artwork: art });
     document.title = `${track.title} · ${track.artist}`;
   }

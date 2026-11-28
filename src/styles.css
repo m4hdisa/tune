@@ -738,3 +738,18 @@ body.has-player .toasts { bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--g
 .eq-fill { fill: var(--accent-soft); }
 input[type=range].vertical { accent-color: var(--accent); }
 .dl-ring { background: conic-gradient(var(--accent) var(--p), var(--fill) 0); }
+
+/* fallback covers: initials instead of a generic icon */
+.cover-initials { font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: rgba(255,255,255,.92); text-shadow: 0 1px 2px rgba(0,0,0,.25); font-family: 'Vazirmatn Variable', 'Noto Sans Variable', sans-serif; }
+
+/* sidebar radio: pulsing dot only on the station that is playing (real state) */
+.side-live { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
+.side-live.on { background: var(--danger); box-shadow: 0 0 0 0 rgba(255,69,58,.6); animation: live-pulse 1.8s ease-out infinite; }
+@keyframes live-pulse { 70% { box-shadow: 0 0 0 7px rgba(255,69,58,0); } 100% { box-shadow: 0 0 0 0 rgba(255,69,58,0); } }
+@media (min-width: 900px) and (max-width: 1179px) { .side-live { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; } }
+
+/* real refraction (Chromium): the glass gets clearer so the bent content shows */
+.refracting { --glass-fill: rgba(24,24,28,.16); }
+[data-theme=light] .refracting { --glass-fill: rgba(255,255,255,.26); }
+.player-bar.refracting, .mini-player.refracting { --glass-fill: rgba(22,22,26,.42); }
+[data-theme=light] .player-bar.refracting, [data-theme=light] .mini-player.refracting { --glass-fill: rgba(255,255,255,.42); }

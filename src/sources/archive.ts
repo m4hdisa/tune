@@ -29,6 +29,7 @@ interface ArchiveFile {
   album?: string;
   length?: string;
   track?: string;
+  source?: string;
 }
 
 /** Strips Lucene syntax so user text cannot break the query. */
@@ -90,6 +91,18 @@ export const archiveSourceKind: SourceKindInfo = {
         if (!res.ok) return [];
         const meta = await res.json();
         const files: ArchiveFile[] = (meta.files ?? []).filter((f: ArchiveFile) => f.format === 'VBR MP3' || f.format === 'MP3');
+        // A real cover uploaded with the item, if any. Archive's own thumbnail for audio
+        // items is a generated waveform, so it is skipped (the app then looks the song up).
+        const image = (meta.files ?? []).find(
+          (f: ArchiveFile) =>
+            f.source === 'original' &&
+            /\.(jpe?g|png|webp|gif)$/i.test(f.name) &&
+            !/__ia_thumb|spectrogram|waveform|_thumb\./i.test(f.name) &&
+            /jpeg|png|image|gif/i.test(f.format ?? ''),
+        ) as ArchiveFile | undefined;
+        const cover = image
+          ? `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${image.name.split('/').map(encodeURIComponent).join('/')}`
+          : undefined;
         const itemTitle = tidy(String(meta.metadata?.title ?? doc.title ?? ''));
         const itemCreator = first(meta.metadata?.creator ?? doc.creator);
         const fromItem = splitArtistTitle(itemTitle);
@@ -117,7 +130,7 @@ export const archiveSourceKind: SourceKindInfo = {
               artist: tidy(artist) || 'Unknown artist',
               album: f.album || itemTitle || undefined,
               duration: parseLength(f.length),
-              artworkKey: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+              artworkKey: cover,
               offline: false,
               addedAt: Date.now(),
               extra: { popularity },

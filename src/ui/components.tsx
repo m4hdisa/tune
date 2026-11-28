@@ -1,4 +1,5 @@
-import { memo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lookupArtwork } from '../lib/artwork';
 import {
   addToPlaylist,
   createPlaylist,
@@ -45,6 +46,12 @@ function hue(s: string) {
   return h % 360;
 }
 
+/** First letters of the first two words ("Radio Navahang" → "RN", «گوگوش» → «گ»). */
+function initials(text: string | undefined) {
+  const words = (text ?? '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  return words.slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
+}
+
 export const Cover = memo(function Cover({
   track,
   url,
@@ -53,7 +60,7 @@ export const Cover = memo(function Cover({
   radius = 8,
   className = '',
 }: {
-  track?: Pick<Track, 'artworkKey' | 'title' | 'artist'>;
+  track?: Pick<Track, 'artworkKey' | 'title' | 'artist'> & { duration?: number; extra?: Track['extra'] };
   url?: string;
   seed?: string;
   size?: number | string;
@@ -62,27 +69,51 @@ export const Cover = memo(function Cover({
 }) {
   const resolved = useArtwork(url ? { artworkKey: url } : track);
   const [failed, setFailed] = useState(false);
+  const [found, setFound] = useState<string | null>(null);
+  const [foundFailed, setFoundFailed] = useState(false);
+  const missing = !resolved || failed;
+  const canLookup = !!track?.title && !track.extra?.live;
+
+  // no artwork from the source: look the song up (iTunes), cached + throttled
+  useEffect(() => {
+    if (!missing || !canLookup || !track) return;
+    let alive = true;
+    void lookupArtwork({ title: track.title, artist: track.artist, duration: track.duration }).then((u) => alive && setFound(u));
+    return () => {
+      alive = false;
+    };
+  }, [missing, canLookup, track?.title, track?.artist]);
+
   const h = hue(seed ?? `${track?.artist}${track?.title}`);
   const style = { width: size, height: size, borderRadius: radius };
-  if (resolved && !failed) {
+  const src = !missing ? resolved : found && !foundFailed ? found : null;
+  if (src) {
     return (
       <img
         className={`cover ${className}`}
-        src={resolved}
+        src={src}
         alt=""
         loading="lazy"
         decoding="async"
         style={style}
-        onError={() => setFailed(true)}
+        onError={() => (src === found ? setFoundFailed(true) : setFailed(true))}
       />
     );
   }
+  const label = initials(track?.title ?? seed);
+  const px = typeof size === 'number' ? size : 120;
   return (
     <div
       className={`cover cover-fallback ${className}`}
-      style={{ ...style, background: `linear-gradient(135deg, hsl(${h} 55% 45%), hsl(${(h + 50) % 360} 60% 25%))` }}
+      style={{ ...style, background: `linear-gradient(135deg, hsl(${h} 42% 42%), hsl(${(h + 40) % 360} 48% 22%))` }}
     >
-      <IconNote size={typeof size === 'number' ? Math.max(14, size * 0.38) : 28} />
+      {label ? (
+        <span className="cover-initials" style={{ fontSize: Math.max(10, px * 0.34) }} dir="auto">
+          {label}
+        </span>
+      ) : (
+        <IconNote size={Math.max(14, px * 0.38)} />
+      )}
     </div>
   );
 });

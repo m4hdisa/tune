@@ -1,10 +1,14 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { kvGet, kvSet } from './lib/db';
 import { createPlaylist, isMissing, libraryStore } from './lib/library';
 import { settingsStore, updateSettings } from './lib/settings';
 import { useStore } from './lib/store';
-import { playerStore } from './player/player';
-import { SheetHost, Toasts } from './ui/components';
+import type { Track } from './lib/types';
+import { player, playerStore } from './player/player';
+import { getSources } from './sources/registry';
+import { Cover, SheetHost, Toasts } from './ui/components';
 import { useArtwork, useMediaQuery } from './ui/hooks';
+import { useLiquidGlass } from './ui/liquidGlass';
 import {
   IconCloudSlash,
   IconDownloadBold,
@@ -94,7 +98,37 @@ function SideLink({
   );
 }
 
+/** Top Persian radio stations for the sidebar (cached so they show offline / instantly). */
+let radioMemo: Track[] | null = null;
+function usePersianRadio(limit = 6) {
+  const [stations, setStations] = useState<Track[]>(radioMemo ?? []);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      if (!radioMemo) {
+        const saved = await kvGet<Track[]>('sidebar:persian-radio');
+        if (saved?.length && alive) setStations(saved.slice(0, limit));
+      }
+      const radio = getSources().find((s) => s.kind === 'radio');
+      if (!radio?.browse || !navigator.onLine) return;
+      const shelves = await radio.browse().catch(() => []);
+      const persian = shelves.find((s) => /persian/i.test(s.title))?.tracks ?? [];
+      if (!persian.length) return;
+      radioMemo = persian;
+      void kvSet('sidebar:persian-radio', persian);
+      if (alive) setStations(persian.slice(0, limit));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [limit]);
+  return stations;
+}
+
 function Sidebar({ route }: { route: string }) {
+  const stations = usePersianRadio();
+  const playingId = useStore(playerStore, (s) => s.queue[s.index]?.id);
+  const isPlaying = useStore(playerStore, (s) => s.playing);
   const { tracks, playlists } = useStore(libraryStore);
   const themeMode = useStore(settingsStore, (s) => s.themeMode);
   const dark = useMediaQuery('(prefers-color-scheme: dark)');
@@ -153,6 +187,38 @@ function Sidebar({ route }: { route: string }) {
             <SideLink active={route === '/missing'} icon={<IconCloudSlash size={18} />} label="Missing" count={missing} onClick={() => navigate('/missing')} />
           )}
         </nav>
+
+        {stations.length > 0 && (
+          <>
+            <div className="side-heading">
+              <span>Persian radio</span>
+            </div>
+            <nav className="side-group" aria-label="Persian radio">
+              {stations.map((st, i) => {
+                const live = st.id === playingId;
+                return (
+                  <button
+                    key={st.id}
+                    className={`side-link ${live ? 'active' : ''}`}
+                    title={st.title}
+                    aria-current={live ? 'true' : undefined}
+                    onClick={() => (live ? player.toggle() : player.playTracks(stations, i, 'Persian radio'))}
+                  >
+                    <span className="side-icon">
+                      <span className="side-art">
+                        <Cover track={st} size={24} radius={6} />
+                      </span>
+                    </span>
+                    <span className="side-text" dir="auto">
+                      {st.title.replace(/\s*\((?:https? stream|[^)]*stream)\)\s*/i, '')}
+                    </span>
+                    {live && <span className={`side-live ${isPlaying ? 'on' : ''}`} aria-label={isPlaying ? 'Playing' : 'Paused'} />}
+                  </button>
+                );
+              })}
+            </nav>
+          </>
+        )}
 
         <div className="side-heading">
           <span>Playlists</span>
@@ -239,6 +305,7 @@ function useSearchShortcut() {
 export function App() {
   const route = useRoute();
   const hasTrack = useStore(playerStore, (s) => s.index >= 0);
+  const tabbarGlass = useLiquidGlass<HTMLElement>({ strength: 30, bezel: 18, frost: 6 });
   useSearchShortcut();
 
   useEffect(() => {
@@ -254,7 +321,7 @@ export function App() {
       </main>
       <div className="bottom-dock">
         <MiniPlayer />
-        <nav className="tabbar">
+        <nav className="tabbar" ref={tabbarGlass}>
           {NAV.map(({ path, label, icon: Icon }) => (
             <button key={path} className={isActive(path, route) ? 'active' : ''} onClick={() => navigate(path)}>
               <Icon size={24} />
