@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLiquidGlass } from './liquidGlass';
 import { downloadsStore, downloadTracks, removeDownload, toggleLike } from '../lib/library';
 import { getSource } from '../sources/registry';
 import { activeLine, getLyrics, saveManualLyrics } from '../lib/lyrics';
@@ -501,7 +500,6 @@ function Controls() {
 /* ───────────────────────── full screen player ───────────────────────── */
 
 export function NowPlaying() {
-  const bottomGlass = useLiquidGlass<HTMLDivElement>({ strength: 26, bezel: 16, frost: 5 });
   const { open, view } = useStore(nowPlayingStore);
   const track = useCurrent();
   const playing = useStore(playerStore, (s) => s.playing);
@@ -539,7 +537,7 @@ export function NowPlaying() {
   );
 
   const bottomBar = (
-    <div className="np-bottom" ref={bottomGlass}>
+    <div className="np-bottom">
       <button className={`icon-btn ${sideView === 'lyrics' ? 'active' : ''}`} aria-label="Lyrics" onClick={() => setView('lyrics')}>
         <IconLyrics size={20} />
       </button>
@@ -618,11 +616,10 @@ export function MiniPlayer() {
   const track = useCurrent();
   const { position, duration } = useStore(timeStore);
   const wide = useMediaQuery('(min-width: 900px)');
-  const glass = useLiquidGlass<HTMLDivElement>({ strength: 28, bezel: 16, frost: 7 });
   if (!track) return null;
   if (wide) return <PlayerBar track={track} />;
   return (
-    <div className="mini-player" ref={glass}>
+    <div className="mini-player">
       <div className="mini-progress" style={{ width: `${duration ? (position / duration) * 100 : 0}%` }} />
       <button className="mini-main" onClick={() => openNowPlaying()}>
         <Cover track={track} size={42} radius={6} />
@@ -648,9 +645,8 @@ function PlayerBar({ track }: { track: Track }) {
   const { playing, loading, shuffle, repeat } = useStore(playerStore);
   const { position, duration } = useStore(timeStore);
   const live = !!track.extra?.live;
-  const glass = useLiquidGlass<HTMLDivElement>({ strength: 36, bezel: 20, frost: 8 });
   return (
-    <div className="player-bar" ref={glass}>
+    <div className="player-bar">
       <button className="bar-track" onClick={() => openNowPlaying()}>
         <span className="bar-cover">
           <Cover track={track} size={48} radius={10} />

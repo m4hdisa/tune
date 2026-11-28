@@ -8,7 +8,6 @@ import { player, playerStore } from './player/player';
 import { getSources } from './sources/registry';
 import { Cover, SheetHost, Toasts } from './ui/components';
 import { useArtwork, useMediaQuery } from './ui/hooks';
-import { useLiquidGlass } from './ui/liquidGlass';
 import {
   IconCloudSlash,
   IconDownloadBold,
@@ -63,7 +62,7 @@ const NAV = [
 const isActive = (path: string, route: string) =>
   path === '/' ? route === '/' : path === '/settings' ? route === '/settings' : route.startsWith(path);
 
-/* ───────────────────────── sidebar (iPadOS Music style, floating glass) ───────────────────────── */
+/* ───────────────────────── sidebar (floating frosted glass) ───────────────────────── */
 
 /** The Figma wordmark used as a mask, so it takes the text colour in light and dark mode. */
 const LOGO_URL = `url("${import.meta.env.BASE_URL}brand/tune-logo.svg")`;
@@ -100,7 +99,7 @@ function SideLink({
 
 /** Top Persian radio stations for the sidebar (cached so they show offline / instantly). */
 let radioMemo: Track[] | null = null;
-function usePersianRadio(limit = 6) {
+function usePersianRadio(limit = 10) {
   const [stations, setStations] = useState<Track[]>(radioMemo ?? []);
   useEffect(() => {
     let alive = true;
@@ -193,26 +192,21 @@ function Sidebar({ route }: { route: string }) {
             <div className="side-heading">
               <span>Persian radio</span>
             </div>
-            <nav className="side-group" aria-label="Persian radio">
+            <nav className="side-radio" aria-label="Persian radio">
               {stations.map((st, i) => {
                 const live = st.id === playingId;
+                const name = st.title.replace(/\s*\((?:https? stream|[^)]*stream)\)\s*/i, '');
                 return (
                   <button
                     key={st.id}
-                    className={`side-link ${live ? 'active' : ''}`}
-                    title={st.title}
-                    aria-current={live ? 'true' : undefined}
+                    className={`radio-chip ${live ? 'live' : ''}`}
+                    title={live ? `${name} (${isPlaying ? 'playing' : 'paused'})` : name}
+                    aria-label={name}
+                    aria-pressed={live && isPlaying}
                     onClick={() => (live ? player.toggle() : player.playTracks(stations, i, 'Persian radio'))}
                   >
-                    <span className="side-icon">
-                      <span className="side-art">
-                        <Cover track={st} size={24} radius={6} />
-                      </span>
-                    </span>
-                    <span className="side-text" dir="auto">
-                      {st.title.replace(/\s*\((?:https? stream|[^)]*stream)\)\s*/i, '')}
-                    </span>
-                    {live && <span className={`side-live ${isPlaying ? 'on' : ''}`} aria-label={isPlaying ? 'Playing' : 'Paused'} />}
+                    <Cover track={st} size={30} radius={15} />
+                    {live && <span className={`side-live ${isPlaying ? 'on' : ''}`} aria-hidden />}
                   </button>
                 );
               })}
@@ -276,7 +270,7 @@ function Sidebar({ route }: { route: string }) {
 
 /* ───────────────────────── app ───────────────────────── */
 
-/** Soft, blurred copy of the current artwork behind everything: gives the glass something to refract. */
+/** Optional soft, blurred copy of the current artwork behind everything (Settings). */
 function Ambient() {
   const enabled = useStore(settingsStore, (s) => s.ambientArtwork);
   const track = useStore(playerStore, (s) => s.queue[s.index]);
@@ -305,7 +299,6 @@ function useSearchShortcut() {
 export function App() {
   const route = useRoute();
   const hasTrack = useStore(playerStore, (s) => s.index >= 0);
-  const tabbarGlass = useLiquidGlass<HTMLElement>({ strength: 30, bezel: 18, frost: 6 });
   useSearchShortcut();
 
   useEffect(() => {
@@ -321,7 +314,7 @@ export function App() {
       </main>
       <div className="bottom-dock">
         <MiniPlayer />
-        <nav className="tabbar" ref={tabbarGlass}>
+        <nav className="tabbar">
           {NAV.map(({ path, label, icon: Icon }) => (
             <button key={path} className={isActive(path, route) ? 'active' : ''} onClick={() => navigate(path)}>
               <Icon size={24} />

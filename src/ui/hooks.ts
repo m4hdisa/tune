@@ -4,7 +4,10 @@ import { artworkUrl } from '../player/player';
 
 /** Resolves a track's artwork (remote URL or on-device file) to an <img> src. */
 export function useArtwork(track: Pick<Track, 'artworkKey'> | undefined) {
-  const key = track?.artworkKey;
+  // Internet Archive auto thumbnails are generated waveforms, not covers: treat as missing
+  // (older library entries still carry them) so the iTunes lookup can find the real one.
+  const raw = track?.artworkKey;
+  const key = raw && raw.includes('archive.org/services/img/') ? undefined : raw;
   const [url, setUrl] = useState<string | null>(() =>
     key && /^(https?:|blob:|data:|\.\/|\/)/.test(key) ? key : null,
   );

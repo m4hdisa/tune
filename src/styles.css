@@ -1,7 +1,8 @@
 /* ═════════════════════════════════════════════════════════════════════════
    tune · design system
-   Language: iOS / iPadOS "liquid glass" (web approximation with backdrop-filter;
-   not an Apple-provided stylesheet). Colours come from src/lib/theme.ts.
+   Language: dark-first, zinc neutrals, frosted glass for floating chrome
+   (sidebar, bars, sheets), solid surfaces for content panels.
+   Colours come from src/lib/theme.ts; every text colour is checked against WCAG AA.
 
    Type (Noto Sans):  34 large title · 22 title · 17 headline · 16 body ·
                       15 callout · 13 footnote · 11 caption
@@ -12,27 +13,33 @@
    ═════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  --bg: #0b0b0c;
-  --bg-elev: #161618;
-  --bg-elev-2: #232326;
-  --fg: #f5f5f7;
-  --fg-dim: rgba(235, 235, 245, 0.62);
-  --fg-faint: rgba(235, 235, 245, 0.34);
-  --separator: rgba(84, 84, 88, 0.5);
-  --fill: rgba(120, 120, 128, 0.2);
-  --fill-strong: rgba(120, 120, 128, 0.34);
-  --group: rgba(255, 255, 255, 0.055);
-  --glass: rgba(34, 34, 38, 0.5);
-  --glass-strong: rgba(30, 30, 34, 0.72);
-  --glass-edge: rgba(255, 255, 255, 0.12);
-  --glass-hi: rgba(255, 255, 255, 0.2);
-  --shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
-  --shadow-sm: 0 6px 18px rgba(0, 0, 0, 0.35);
-  --accent: #f5f5f7;
-  --accent-text: #f5f5f7;
-  --on-accent: #0b0b0c;
-  --switch-on: #34c759;
-  --danger: #ff453a;
+  /* defaults before theme.ts runs; theme.ts owns the real values */
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-2: #18181c;
+  --surface-3: #222227;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.12);
+  --bg-elev: var(--surface);
+  --bg-elev-2: var(--surface-2);
+  --separator: var(--line-strong);
+  --group: var(--surface);
+  --fg: #fafafa;
+  --fg-dim: #a1a1aa;
+  --fg-faint: #71717a;
+  --fill: rgba(255, 255, 255, 0.06);
+  --fill-strong: rgba(255, 255, 255, 0.1);
+  --glass: rgba(17, 17, 20, 0.66);
+  --glass-strong: rgba(17, 17, 20, 0.84);
+  --glass-edge: rgba(255, 255, 255, 0.09);
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --accent: #fafafa;
+  --accent-text: #fafafa;
+  --on-accent: #09090b;
+  --accent-soft: rgba(250, 250, 250, 0.12);
+  --switch-on: #30d158;
+  --danger: #ff6961;
 
   --r-sm: 8px;
   --r: 12px;
@@ -66,7 +73,7 @@ input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent-text); }
 h1, h2, h3, p { margin: 0; }
 code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: .85em; background: var(--fill); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
-:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: var(--r-sm); }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: var(--r-sm); }
 ::selection { background: color-mix(in srgb, var(--accent-text) 30%, transparent); }
 
 .dim { color: var(--fg-dim); }
@@ -78,67 +85,20 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-si
 .selectable { user-select: all; }
 .error-text { color: var(--danger); font-size: 14px; }
 
-/* ───────────────────────── liquid glass ─────────────────────────
-   Web approximation of Apple's Liquid Glass (there is no official web version).
-   Built to read as glass even over a flat background:
-   - specular light spot (top-left) + light-to-shade gradient = a curved surface
-   - bright top lip and a gradient rim (1.5px) = the lens edge catching light
-   - a thin glint along the top edge (::after)
-   - inner shade at the bottom = thickness
-   - clear backdrop (light blur, strong saturation) so content behind shows through
-   Surfaces set --glass-fill to pick clear (default) or the denser variant. */
-:root { --glass-blur: 16px; --spec: .16; --rim-a: .8; --rim-b: .12; --rim-c: .38; --shade: .42; --glass-inner: .06; }
-[data-theme=light] { --glass-blur: 20px; --spec: .75; --rim-a: 1; --rim-b: .5; --rim-c: .9; --shade: .1; --glass-inner: .35; }
-.player-bar, .sheet, .toast { --glass-fill: var(--glass-strong); }
-
+/* ───────────────────────── glass ─────────────────────────
+   Plain glassmorphism: frosted backdrop, one hairline edge, soft shadow.
+   No refraction, rims or glints. Fill is dense (66-86%) so text on glass keeps
+   the same contrast it has on --bg. */
 .glass, .sidebar, .tabbar, .mini-player, .player-bar, .sheet, .toast, .np-bottom {
   position: relative;
-  isolation: isolate;
-  background:
-    radial-gradient(130% 70% at 18% -10%, rgba(255,255,255,var(--spec)) 0%, rgba(255,255,255,0) 55%),
-    linear-gradient(180deg, rgba(255,255,255,calc(var(--spec) * .55)) 0%, rgba(255,255,255,0) 42%, rgba(0,0,0,calc(var(--shade) * .3)) 100%),
-    var(--glass-fill, var(--glass));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.08);
-  backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.08);
-  border: 0;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255,255,255,var(--rim-a)),
-    inset 0 -1px 0 rgba(255,255,255,var(--rim-b)),
-    inset 0 -14px 26px -16px rgba(0,0,0,var(--shade)),
-    inset 0 0 22px rgba(255,255,255,var(--glass-inner)),
-    var(--shadow);
+  background: var(--glass-fill, var(--glass));
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(150%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--shadow);
 }
-/* the lens rim: bright where the light hits, fading round the far side */
-.glass::before, .sidebar::before, .tabbar::before, .mini-player::before, .player-bar::before, .sheet::before, .toast::before, .np-bottom::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: linear-gradient(135deg,
-    rgba(255,255,255,var(--rim-a)) 0%,
-    rgba(255,255,255,var(--rim-b)) 30%,
-    rgba(255,255,255,0) 55%,
-    rgba(255,255,255,var(--rim-c)) 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  pointer-events: none;
-}
-/* glint: a thin streak of light along the top edge */
-.glass::after, .sidebar::after, .tabbar::after, .mini-player::after, .player-bar::after, .sheet::after, .np-bottom::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 1px;
-  left: 12%;
-  right: 12%;
-  height: 1px;
-  border-radius: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,calc(var(--rim-a) * .9)), transparent);
-  pointer-events: none;
-}
+.player-bar, .sheet, .toast { --glass-fill: var(--glass-strong); }
+.sidebar { box-shadow: var(--shadow-sm); }
 
 /* Blurred current artwork behind the whole app: the colour the glass picks up. */
 .ambient { position: fixed; inset: -20%; z-index: -1; background: center / cover; filter: blur(90px) saturate(1.6); opacity: 0; transform: scale(1.1); transition: opacity 1.2s ease; pointer-events: none; }
@@ -742,14 +702,56 @@ input[type=range].vertical { accent-color: var(--accent); }
 /* fallback covers: initials instead of a generic icon */
 .cover-initials { font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: rgba(255,255,255,.92); text-shadow: 0 1px 2px rgba(0,0,0,.25); font-family: 'Vazirmatn Variable', 'Noto Sans Variable', sans-serif; }
 
-/* sidebar radio: pulsing dot only on the station that is playing (real state) */
-.side-live { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
-.side-live.on { background: var(--danger); box-shadow: 0 0 0 0 rgba(255,69,58,.6); animation: live-pulse 1.8s ease-out infinite; }
-@keyframes live-pulse { 70% { box-shadow: 0 0 0 7px rgba(255,69,58,0); } 100% { box-shadow: 0 0 0 0 rgba(255,69,58,0); } }
-@media (min-width: 900px) and (max-width: 1179px) { .side-live { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; } }
 
-/* real refraction (Chromium): the glass gets clearer so the bent content shows */
-.refracting { --glass-fill: rgba(24,24,28,.16); }
-[data-theme=light] .refracting { --glass-fill: rgba(255,255,255,.26); }
-.player-bar.refracting, .mini-player.refracting { --glass-fill: rgba(22,22,26,.42); }
-[data-theme=light] .player-bar.refracting, [data-theme=light] .mini-player.refracting { --glass-fill: rgba(255,255,255,.42); }
+/* ───────────────────────── surfaces & contrast ─────────────────────────
+   Content panels are solid (surface + hairline), floating chrome is glass.
+   Controls sit one surface step above what they are on, so their edges read
+   in dark mode without relying on low-alpha fills. */
+.settings-section, .card-box, .banner, .import-status, .eq-panel { background: var(--surface); border: 1px solid var(--line); }
+[data-theme=dark] .settings-section { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.banner.clickable:hover { background: var(--surface-2); }
+.menu-item { background: var(--surface-2); }
+.menu-item:hover { background: var(--surface-3); }
+.cover { background: var(--surface-3); }
+.select option { background: var(--surface-2); }
+
+.btn, .chip, .quick, .field-btn, .field-search { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.btn:hover:not(:disabled), .chip:hover, .quick:hover, .field-btn:hover, .field-search:hover { background: var(--surface-3); }
+.btn.primary, .chip.active { box-shadow: none; }
+.search-box, .inline-form, .field input, .field select, .textarea, .select { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.field input:focus, .textarea:focus, .inline-form:focus-within, .search-box:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.side-search { background: var(--fill-strong); }
+
+.segmented { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.segmented button.active, [data-theme=dark] .segmented button.active { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
+[data-theme=light] .segmented button.active { background: var(--surface); box-shadow: 0 1px 3px rgba(9, 9, 11, .12), inset 0 0 0 1px var(--line); }
+.toggle { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.toggle.on { box-shadow: none; }
+
+/* secondary text that carries information uses --fg-dim (7:1+), never --fg-faint */
+.track-duration, .side-count, .bar-time, .seek-times, .eq-freq, .lyrics-credit { color: var(--fg-dim); }
+.view-all, .link-btn { opacity: 1; }
+.view-all:hover, .link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.section-title { font-size: 20px; letter-spacing: -0.015em; }
+.live-pill { background: #d42a30; }
+
+/* selected nav item: accent wash plus a short accent bar on the leading edge */
+.side-link.active { color: var(--fg); }
+.side-link.active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent-text); }
+
+/* now playing sits over blurred artwork: brighter secondary text to stay above 4.5:1 */
+.now-playing { --fg-dim: rgba(255, 255, 255, .74); --fg-faint: rgba(255, 255, 255, .52); --glass: rgba(20, 20, 24, .38); --glass-edge: rgba(255, 255, 255, .14); --surface-2: rgba(255, 255, 255, .1); --surface-3: rgba(255, 255, 255, .16); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .16); }
+
+/* ───────────────────────── sidebar: Persian radio ─────────────────────────
+   Compact: one row of round station marks, name in the tooltip. The playing
+   station gets an accent ring and a live dot (pulsing only while audio plays). */
+.side-radio { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 10px 2px; }
+.radio-chip { position: relative; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; transition: transform .15s var(--ease); }
+.radio-chip .cover { width: 30px !important; height: 30px !important; border-radius: 50% !important; box-shadow: inset 0 0 0 1px var(--line); }
+.radio-chip:hover { transform: scale(1.08); }
+.radio-chip:active { transform: scale(.94); }
+.radio-chip.live { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.side-live { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--fg-dim); box-shadow: 0 0 0 2px var(--surface); }
+.side-live.on { background: #ff453a; animation: live-blink 1.6s ease-in-out infinite; }
+@keyframes live-blink { 50% { opacity: .35; } }
+@media (min-width: 900px) and (max-width: 1179px) { .side-radio { justify-content: center; padding: 2px 0; } }
