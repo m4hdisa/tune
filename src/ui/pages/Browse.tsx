@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { recentHistory } from '../../lib/db';
+import { kvGet, kvSet, recentHistory } from '../../lib/db';
 import { createPlaylist, downloadTracks, isMissing, libraryStore, playableItems } from '../../lib/library';
 import { searchScore } from '../../lib/match';
 import { useStore } from '../../lib/store';
@@ -133,25 +133,48 @@ interface Shelf extends BrowseShelf {
 
 let shelfCache: { at: number; key: string; shelves: Shelf[] } | null = null;
 
-/** Trending / popular shelves from every enabled source that supports browsing. */
+/**
+ * Trending / popular shelves from every enabled music source (radio has its own page).
+ * Stale-while-revalidate: the last shelves (kept in IndexedDB) show instantly, then each
+ * source replaces its own shelves as soon as it answers, so one slow source never
+ * holds up the page.
+ */
+const SHELF_KEY = 'discover:shelves:v2';
+const isPersian = (sh: Shelf) => /persian/i.test(sh.title);
+const order = (list: Shelf[]) => [...list].sort((x, y) => Number(isPersian(y)) - Number(isPersian(x)));
+
 function Discover() {
   const sources = useStore(settingsStore, (s) => s.sources);
   const key = sources.filter((s) => s.enabled).map((s) => s.id).join(',');
   const fresh = shelfCache && shelfCache.key === key && Date.now() - shelfCache.at < 15 * 60_000;
-  const [shelves, setShelves] = useState<Shelf[] | null>(fresh ? shelfCache!.shelves : null);
+  const [shelves, setShelves] = useState<Shelf[] | null>(shelfCache?.key === key ? shelfCache.shelves : null);
 
   useEffect(() => {
     if (fresh) return;
     let alive = true;
-    const browsable = getSources().filter((s) => s.browse);
-    void Promise.allSettled(browsable.map(async (s) => (await s.browse!()).map((sh) => ({ ...sh, sourceId: s.id })))).then((results) => {
-      // Persian shelves first
-      const all = results
-        .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-        .sort((a, b) => Number(/persian/i.test(b.title)) - Number(/persian/i.test(a.title)));
-      shelfCache = { at: Date.now(), key, shelves: all };
-      if (alive) setShelves(all);
+    let current: Shelf[] = shelfCache?.key === key ? shelfCache.shelves : [];
+    const publish = (next: Shelf[]) => {
+      current = order(next);
+      shelfCache = { at: Date.now(), key, shelves: current };
+      if (alive) setShelves(current);
+    };
+    void kvGet<{ key: string; shelves: Shelf[] }>(SHELF_KEY).then((saved) => {
+      if (alive && saved?.key === key && !current.length) {
+        current = saved.shelves;
+        setShelves(saved.shelves);
+      }
     });
+    const browsable = getSources().filter((s) => s.browse && s.kind !== 'radio');
+    let pending = browsable.length;
+    if (!pending) publish([]);
+    for (const src of browsable) {
+      void src.browse!()
+        .then((list) => publish([...current.filter((sh) => sh.sourceId !== src.id), ...list.filter((sh) => sh.tracks.length).map((sh) => ({ ...sh, sourceId: src.id }))]))
+        .catch(() => current.length || publish(current))
+        .finally(() => {
+          if (--pending === 0) void kvSet(SHELF_KEY, { key, shelves: current });
+        });
+    }
     return () => {
       alive = false;
     };

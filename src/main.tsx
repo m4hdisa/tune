@@ -7,10 +7,10 @@ import { isNativeApp } from './lib/platform';
 import { loadSettings } from './lib/settings';
 import { initTheme } from './lib/theme';
 import { checkForUpdates } from './lib/updates';
+import { trimImageCache } from './lib/imageCache';
 import { errorText, toast } from './lib/toast';
 import { player } from './player/player';
-import '@fontsource-variable/noto-sans';
-import '@fontsource-variable/noto-sans-arabic';
+import '@fontsource-variable/geist';
 import '@fontsource-variable/vazirmatn';
 import './styles.css';
 
@@ -61,6 +61,7 @@ async function boot() {
   registerServiceWorker();
   // installed apps: look for a newer GitHub release once per launch, after startup settles
   setTimeout(() => void checkForUpdates(), 5000);
+  setTimeout(() => void trimImageCache(), 15000);
 
   handleSpotifyRedirect()
     .then((done) => done && toast('Connected to Spotify'))

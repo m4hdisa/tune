@@ -69,8 +69,8 @@ export function applyTheme() {
         '--shadow-sm': '0 4px 14px rgba(0,0,0,.45)',
         '--overlay': 'rgba(0,0,0,.62)',
         // frosted glass: dense enough that text on it keeps the same contrast as on --bg
-        '--glass': 'rgba(28,28,33,.58)',
-        '--glass-strong': 'rgba(28,28,33,.7)',
+        '--glass': 'rgba(26,26,31,.74)',
+        '--glass-strong': 'rgba(26,26,31,.84)',
         '--glass-edge': 'rgba(255,255,255,.14)',
       }
     : {
@@ -88,8 +88,8 @@ export function applyTheme() {
         '--shadow': '0 16px 40px rgba(9,9,11,.12)',
         '--shadow-sm': '0 4px 14px rgba(9,9,11,.07)',
         '--overlay': 'rgba(9,9,11,.35)',
-        '--glass': 'rgba(255,255,255,.58)',
-        '--glass-strong': 'rgba(255,255,255,.72)',
+        '--glass': 'rgba(255,255,255,.74)',
+        '--glass-strong': 'rgba(255,255,255,.86)',
         '--glass-edge': 'rgba(9,9,11,.08)',
       };
   // older names still used around the stylesheet

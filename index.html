@@ -5,7 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>tune</title>
     <meta name="description" content="Offline-first music player with synced lyrics, playlists import and a 10-band equalizer." />
-    <meta name="theme-color" content="#0b0b0c" />
+    <meta name="theme-color" content="#08080a" />
+    <!-- open connections to the music / artwork hosts early -->
+    <link rel="preconnect" href="https://archive.org" crossorigin />
+    <link rel="preconnect" href="https://itunes.apple.com" crossorigin />
+    <link rel="dns-prefetch" href="https://is1-ssl.mzstatic.com" />
+    <link rel="dns-prefetch" href="https://discoveryprovider.audius.co" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />

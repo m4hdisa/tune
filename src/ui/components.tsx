@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { lookupArtwork } from '../lib/artwork';
+import { useCachedImage } from '../lib/imageCache';
 import {
   addToPlaylist,
   createPlaylist,
@@ -86,7 +87,10 @@ export const Cover = memo(function Cover({
 
   const h = hue(seed ?? `${track?.artist}${track?.title}`);
   const style = { width: size, height: size, borderRadius: radius };
-  const src = !missing ? resolved : found && !foundFailed ? found : null;
+  const remote = !missing ? resolved : found && !foundFailed ? found : null;
+  // covers come from the on-disk cache after the first download
+  const { src, pending } = useCachedImage(remote);
+  if (pending) return <div className={`cover ${className}`} style={style} aria-hidden />;
   if (src) {
     return (
       <img
@@ -96,7 +100,7 @@ export const Cover = memo(function Cover({
         loading="lazy"
         decoding="async"
         style={style}
-        onError={() => (src === found ? setFoundFailed(true) : setFailed(true))}
+        onError={() => (remote === found ? setFoundFailed(true) : setFailed(true))}
       />
     );
   }

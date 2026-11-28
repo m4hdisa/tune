@@ -38,7 +38,7 @@ export const volumeSupported = (() => {
 
 const savedVolume = (() => {
   const v = Number(localStorage.getItem('evon:volume'));
-  return Number.isFinite(v) && v >= 0 && v <= 1 && localStorage.getItem('evon:volume') !== null ? v : 1;
+  return Number.isFinite(v) && v >= 0 && v <= 1 && localStorage.getItem('evon:volume') !== null ? v : 0.7;
 })();
 
 export interface TimeState {
@@ -97,7 +97,7 @@ class Player {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
-    this.audio.volume = savedVolume;
+    this.audio.volume = savedVolume * savedVolume; // perceptual curve, see applyVolume
     this.audio.setAttribute('playsinline', '');
     this.eq = new Equalizer(this.audio);
     this.bindAudio();
@@ -210,9 +210,26 @@ class Player {
         this.patch({ loading: false });
       }
       this.consecutiveErrors = 0;
+      if (autoplay) setTimeout(() => token === this.loadToken && this.warmNext(), 4000);
     } catch (err) {
       if (token !== this.loadToken) return;
       this.failAndSkip(errorText(err));
+    }
+  }
+
+  /**
+   * Warms up the next song while this one plays: resolves its URL and follows the
+   * host's redirect (Internet Archive sends /download to a storage server), so the
+   * DNS / TLS / redirect cost is paid before the user presses next. No audio is fetched.
+   */
+  private async warmNext() {
+    const next = this.state.queue[this.state.index + 1];
+    if (!next || next.extra?.live || getTrack(next.id)?.offline || !navigator.onLine) return;
+    try {
+      const url = await this.resolveUrl(next);
+      if (/^https?:/.test(url)) await fetch(url, { method: 'HEAD', mode: 'no-cors', cache: 'no-store' });
+    } catch {
+      /* best effort */
     }
   }
 
@@ -428,8 +445,14 @@ class Player {
 
   /* ───────────── volume ───────────── */
 
+  /**
+   * Slider position → gain on a perceptual curve. Hearing is logarithmic, so a linear
+   * mapping made 20-100% sound almost equally loud ("boosted"); squared, 50% on the
+   * slider is about -12 dB, which sounds roughly half as loud.
+   */
   private applyVolume() {
-    this.audio.volume = Math.max(0, Math.min(1, this.state.volume * this.fade));
+    const v = Math.max(0, Math.min(1, this.state.volume * this.fade));
+    this.audio.volume = v * v;
   }
 
   setVolume(v: number) {

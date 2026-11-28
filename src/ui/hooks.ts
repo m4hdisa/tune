@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Track } from '../lib/types';
 import { lookupArtwork } from '../lib/artwork';
+import { useCachedImage } from '../lib/imageCache';
 import { artworkUrl } from '../player/player';
 
 /** Resolves a track's artwork (remote URL or on-device file) to an <img> src. */
@@ -89,5 +90,5 @@ export function useDisplayArtwork(track: Track | undefined) {
       alive = false;
     };
   }, [own, live, track?.title, track?.artist]);
-  return own ?? found;
+  return useCachedImage(own ?? found).src;
 }
