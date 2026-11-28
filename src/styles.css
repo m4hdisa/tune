@@ -842,3 +842,16 @@ input[type=range].vertical { accent-color: var(--accent); }
 .menu-item:hover { background: var(--fill-strong); }
 .menu-item + .menu-item::before { background: var(--line); }
 [data-theme=light] .sheet, [data-theme=light] .toast { box-shadow: 0 24px 60px rgba(9, 9, 11, .16), inset 0 1px 0 rgba(255, 255, 255, .7); }
+
+/* ───────────────────────── docked sidebar ─────────────────────────
+   The sidebar sits flush against the top, left and bottom edges of the window:
+   full-height glass with a single hairline on the right, no radius or shadow. */
+@media (min-width: 900px) {
+  .sidebar { top: 0; bottom: 0; left: 0; width: var(--sidebar-w); padding: calc(var(--safe-t) + 18px) 12px 12px; border: 0; border-right: 1px solid var(--glass-edge); border-radius: 0; box-shadow: none; }
+  .bottom-dock { left: calc(var(--sidebar-w) + 12px); }
+  .toasts, body.has-player .toasts { left: var(--sidebar-w); }
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  :root { --sidebar-w: 76px; }
+  .sidebar { padding: calc(var(--safe-t) + 16px) 8px 10px; }
+}
