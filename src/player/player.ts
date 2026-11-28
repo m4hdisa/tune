@@ -1,0 +1,605 @@
+import { addHistory, recentHistory } from '../lib/db';
+import { allTracks, getTrack } from '../lib/libraryState';
+import { audioKey, playableMediaUrl } from '../lib/media';
+import { settingsStore } from '../lib/settings';
+import { createStore } from '../lib/store';
+import { errorText, toast } from '../lib/toast';
+import type { RepeatMode, Track } from '../lib/types';
+import { getSource } from '../sources/registry';
+import { Equalizer } from './eq';
+
+export interface PlayerState {
+  queue: Track[];
+  index: number;
+  playing: boolean;
+  loading: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  /** Order before shuffle, to restore it when shuffle is turned off. */
+  unshuffled: Track[] | null;
+  context: string;
+  sleep: { endsAt: number | null; endOfTrack: boolean };
+  /** 0..1, the user's volume (iOS ignores it: hardware buttons only) */
+  volume: number;
+}
+
+/** iOS Safari does not let web pages change volume; detect it so the UI can hide the slider. */
+export const volumeSupported = (() => {
+  try {
+    const a = new Audio();
+    a.volume = 0.5;
+    return a.volume === 0.5;
+  } catch {
+    return false;
+  }
+})();
+
+const savedVolume = (() => {
+  const v = Number(localStorage.getItem('evon:volume'));
+  return Number.isFinite(v) && v >= 0 && v <= 1 && localStorage.getItem('evon:volume') !== null ? v : 1;
+})();
+
+export interface TimeState {
+  position: number;
+  duration: number;
+}
+
+export const playerStore = createStore<PlayerState>({
+  queue: [],
+  index: -1,
+  playing: false,
+  loading: false,
+  shuffle: false,
+  repeat: 'off',
+  unshuffled: null,
+  context: '',
+  sleep: { endsAt: null, endOfTrack: false },
+  volume: savedVolume,
+});
+
+/** Updated several times a second; kept separate so lists do not re-render. */
+export const timeStore = createStore<TimeState>({ position: 0, duration: 0 });
+
+const SAVE_KEY = 'evon:player';
+
+function shuffled<T>(items: T[]) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export async function artworkUrl(track: Pick<Track, 'artworkKey'> | undefined): Promise<string | null> {
+  const key = track?.artworkKey;
+  if (!key) return null;
+  if (/^(https?:|blob:|data:)/.test(key) || key.startsWith('./') || key.startsWith('/')) return key;
+  if (key.startsWith('art/')) return playableMediaUrl(key);
+  return null;
+}
+
+class Player {
+  readonly audio: HTMLAudioElement;
+  readonly eq: Equalizer;
+  private loadToken = 0;
+  private historyLogged = false;
+  private consecutiveErrors = 0;
+  private pendingSeek: number | null = null;
+  private lastPositionState = 0;
+  private sleepTimer: number | null = null;
+  /** 0..1 multiplier used by the sleep-timer fade, on top of the user's volume */
+  private fade = 1;
+  private volumeBeforeMute = 1;
+
+  constructor() {
+    this.audio = new Audio();
+    this.audio.preload = 'auto';
+    this.audio.volume = savedVolume;
+    this.audio.setAttribute('playsinline', '');
+    this.eq = new Equalizer(this.audio);
+    this.bindAudio();
+    this.bindMediaSession();
+    this.bindSettings();
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && this.save());
+    setInterval(() => this.save(), 5000);
+  }
+
+  get state() {
+    return playerStore.get();
+  }
+
+  get current(): Track | undefined {
+    const s = this.state;
+    const t = s.queue[s.index];
+    // prefer the library version (it knows about likes / downloads)
+    return t ? getTrack(t.id) ?? t : undefined;
+  }
+
+  private patch(p: Partial<PlayerState>) {
+    playerStore.set((s) => ({ ...s, ...p }));
+  }
+
+  /* ───────────── audio element ───────────── */
+
+  private bindAudio() {
+    const a = this.audio;
+    a.addEventListener('play', () => {
+      this.patch({ playing: true });
+      this.eq.resume();
+      this.updatePositionState(true);
+    });
+    a.addEventListener('pause', () => {
+      this.patch({ playing: false });
+      this.updatePositionState(true);
+    });
+    a.addEventListener('waiting', () => this.patch({ loading: true }));
+    a.addEventListener('playing', () => this.patch({ loading: false }));
+    a.addEventListener('canplay', () => this.patch({ loading: false }));
+    a.addEventListener('loadedmetadata', () => {
+      if (this.pendingSeek !== null) {
+        a.currentTime = Math.min(this.pendingSeek, a.duration || this.pendingSeek);
+        this.pendingSeek = null;
+      }
+      timeStore.set({ position: a.currentTime, duration: this.duration() });
+      this.updatePositionState(true);
+    });
+    a.addEventListener('durationchange', () => timeStore.set({ position: a.currentTime, duration: this.duration() }));
+    a.addEventListener('timeupdate', () => {
+      timeStore.set({ position: a.currentTime, duration: this.duration() });
+      if (!this.historyLogged && a.currentTime > 30) this.logHistory();
+      this.updatePositionState();
+    });
+    a.addEventListener('ended', () => this.onEnded());
+    a.addEventListener('error', () => this.onError());
+  }
+
+  private duration() {
+    const d = this.audio.duration;
+    return Number.isFinite(d) && d > 0 ? d : this.current?.duration ?? 0;
+  }
+
+  private logHistory() {
+    const t = this.current;
+    if (!t) return;
+    this.historyLogged = true;
+    void addHistory(t.id);
+  }
+
+  private async resolveUrl(track: Track): Promise<string> {
+    const stored = getTrack(track.id) ?? track;
+    if (stored.offline) {
+      const url = await playableMediaUrl(audioKey(stored.id));
+      if (url) return url;
+    }
+    if (!navigator.onLine) throw new Error('You are offline and this song is not downloaded');
+    const source = getSource(stored.sourceId);
+    if (!source) throw new Error('The source of this song is disabled or removed');
+    return source.getStreamUrl(stored);
+  }
+
+  private async load(index: number, autoplay: boolean, seekTo?: number) {
+    const s = this.state;
+    const track = s.queue[index];
+    if (!track) return;
+    const token = ++this.loadToken;
+    this.historyLogged = false;
+    this.patch({ index, loading: true });
+    timeStore.set({ position: seekTo ?? 0, duration: track.duration ?? 0 });
+    void this.updateMetadata(track);
+
+    try {
+      const url = await this.resolveUrl(track);
+      if (token !== this.loadToken) return;
+      this.pendingSeek = seekTo ?? null;
+      // CORS mode is only needed when audio goes through the equalizer (Web Audio).
+      // Without it, servers that send no CORS headers (many radio stations) still play.
+      if (this.eq.isBuilt) this.audio.crossOrigin = 'anonymous';
+      else this.audio.removeAttribute('crossorigin');
+      this.audio.src = url;
+      if (autoplay) {
+        await this.audio.play().catch((err: DOMException) => {
+          if (err.name === 'NotAllowedError') this.patch({ playing: false, loading: false });
+          else if (err.name !== 'AbortError') throw err;
+        });
+      } else {
+        this.audio.load();
+        this.patch({ loading: false });
+      }
+      this.consecutiveErrors = 0;
+    } catch (err) {
+      if (token !== this.loadToken) return;
+      this.failAndSkip(errorText(err));
+    }
+  }
+
+  private onError() {
+    if (!this.audio.src || this.audio.src === location.href) return;
+    const code = this.audio.error?.code;
+    const reason =
+      code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+        ? 'format not supported or source unreachable'
+        : code === MediaError.MEDIA_ERR_NETWORK
+          ? 'network error'
+          : 'playback error';
+    this.failAndSkip(reason);
+  }
+
+  private failAndSkip(reason: string) {
+    const t = this.current;
+    this.patch({ loading: false, playing: false });
+    this.consecutiveErrors++;
+    toast(`Can't play ${t ? `"${t.title}"` : 'song'}: ${reason}`);
+    if (this.consecutiveErrors < Math.min(5, this.state.queue.length)) {
+      setTimeout(() => this.next(false), 600);
+    } else {
+      this.consecutiveErrors = 0;
+    }
+  }
+
+  private onEnded() {
+    if (!this.historyLogged) this.logHistory();
+    if (this.state.sleep.endOfTrack) {
+      this.cancelSleep();
+      this.patch({ playing: false });
+      return;
+    }
+    if (this.state.repeat === 'one') {
+      this.audio.currentTime = 0;
+      void this.audio.play();
+      return;
+    }
+    void this.next(false);
+  }
+
+  /* ───────────── public controls ───────────── */
+
+  /** Replace the queue and start playing. */
+  playTracks(tracks: Track[], startIndex = 0, context = '') {
+    if (!tracks.length) return;
+    const start = Math.max(0, Math.min(startIndex, tracks.length - 1));
+    if (this.state.shuffle) {
+      const first = tracks[start];
+      const rest = shuffled(tracks.filter((_, i) => i !== start));
+      this.patch({ queue: [first, ...rest], unshuffled: tracks, context });
+      void this.load(0, true);
+    } else {
+      this.patch({ queue: tracks, unshuffled: null, context });
+      void this.load(start, true);
+    }
+  }
+
+  shufflePlay(tracks: Track[], context = '') {
+    if (!tracks.length) return;
+    this.patch({ shuffle: true });
+    this.playTracks(tracks, Math.floor(Math.random() * tracks.length), context);
+  }
+
+  toggle() {
+    if (this.state.index < 0) {
+      const all = allTracks();
+      if (all.length) this.playTracks(all.sort((a, b) => b.addedAt - a.addedAt), 0, 'Library');
+      return;
+    }
+    if (!this.audio.src || this.audio.src === location.href) {
+      void this.load(this.state.index, true, timeStore.get().position);
+      return;
+    }
+    if (this.audio.paused) {
+      void this.audio.play().catch(() => this.patch({ playing: false }));
+    } else {
+      this.audio.pause();
+    }
+  }
+
+  play() {
+    if (this.audio.paused) this.toggle();
+  }
+
+  pause() {
+    this.audio.pause();
+  }
+
+  async next(user = true) {
+    const s = this.state;
+    if (s.index < 0) return;
+    if (s.index + 1 < s.queue.length) return this.load(s.index + 1, true);
+    if (s.repeat === 'all' || (user && s.repeat === 'one')) return this.load(0, true);
+    if (settingsStore.get().autoplay && (await this.appendAutoplay())) return this.load(s.index + 1, true);
+    // end of queue
+    this.audio.pause();
+    this.audio.currentTime = 0;
+  }
+
+  prev() {
+    const s = this.state;
+    if (s.index < 0) return;
+    if (this.audio.currentTime > 3 || (s.index === 0 && s.repeat !== 'all')) {
+      this.seek(0);
+      return;
+    }
+    const i = s.index === 0 ? s.queue.length - 1 : s.index - 1;
+    void this.load(i, true);
+  }
+
+  seek(seconds: number) {
+    if (!Number.isFinite(seconds)) return;
+    const d = this.duration();
+    this.audio.currentTime = Math.max(0, d ? Math.min(seconds, d - 0.25) : seconds);
+    timeStore.set({ position: this.audio.currentTime, duration: d });
+    this.updatePositionState(true);
+  }
+
+  jumpTo(index: number) {
+    if (index >= 0 && index < this.state.queue.length) void this.load(index, true);
+  }
+
+  toggleShuffle() {
+    const s = this.state;
+    const current = s.queue[s.index];
+    if (!s.shuffle) {
+      const rest = shuffled(s.queue.filter((_, i) => i !== s.index));
+      this.patch({ shuffle: true, unshuffled: s.queue, queue: current ? [current, ...rest] : rest, index: current ? 0 : -1 });
+    } else {
+      const original = s.unshuffled ?? s.queue;
+      // keep tracks added while shuffled
+      const extra = s.queue.filter((t) => !original.some((o) => o.id === t.id));
+      const queue = [...original, ...extra];
+      const index = current ? Math.max(0, queue.findIndex((t) => t.id === current.id)) : -1;
+      this.patch({ shuffle: false, unshuffled: null, queue, index });
+    }
+  }
+
+  cycleRepeat() {
+    const order: RepeatMode[] = ['off', 'all', 'one'];
+    this.patch({ repeat: order[(order.indexOf(this.state.repeat) + 1) % 3] });
+  }
+
+  playNext(tracks: Track[]) {
+    const s = this.state;
+    if (s.index < 0) return this.playTracks(tracks, 0, 'Queue');
+    const queue = [...s.queue];
+    queue.splice(s.index + 1, 0, ...tracks);
+    this.patch({ queue });
+    toast(tracks.length === 1 ? `"${tracks[0].title}" plays next` : `${tracks.length} songs play next`);
+  }
+
+  addToQueue(tracks: Track[]) {
+    const s = this.state;
+    if (s.index < 0) return this.playTracks(tracks, 0, 'Queue');
+    this.patch({ queue: [...s.queue, ...tracks] });
+    toast(tracks.length === 1 ? `Added "${tracks[0].title}" to queue` : `Added ${tracks.length} songs to queue`);
+  }
+
+  removeAt(i: number) {
+    const s = this.state;
+    if (i === s.index) return;
+    const queue = s.queue.filter((_, k) => k !== i);
+    this.patch({ queue, index: i < s.index ? s.index - 1 : s.index });
+  }
+
+  move(from: number, to: number) {
+    const s = this.state;
+    if (to < 0 || to >= s.queue.length) return;
+    const queue = [...s.queue];
+    const [t] = queue.splice(from, 1);
+    queue.splice(to, 0, t);
+    let index = s.index;
+    if (from === s.index) index = to;
+    else if (from < s.index && to >= s.index) index--;
+    else if (from > s.index && to <= s.index) index++;
+    this.patch({ queue, index });
+  }
+
+  clearUpcoming() {
+    const s = this.state;
+    this.patch({ queue: s.queue.slice(0, s.index + 1) });
+  }
+
+  /** Called when the library changes a track (like / download) so the queue copy stays fresh. */
+  refreshTrack(track: Track) {
+    const s = this.state;
+    if (!s.queue.some((t) => t.id === track.id)) return;
+    this.patch({ queue: s.queue.map((t) => (t.id === track.id ? track : t)) });
+  }
+
+  /* ───────────── autoplay ("music that keeps going") ───────────── */
+
+  private async appendAutoplay(): Promise<boolean> {
+    const s = this.state;
+    const offline = !navigator.onLine;
+    const recent = new Set((await recentHistory(40)).map((h) => h.trackId));
+    const inQueue = new Set(s.queue.slice(-50).map((t) => t.id));
+    const pool = allTracks().filter((t) => !inQueue.has(t.id) && (!offline || t.offline));
+    if (!pool.length) return false;
+    const fresh = pool.filter((t) => !recent.has(t.id));
+    const base = fresh.length >= 5 ? fresh : pool;
+    const last = s.queue[s.queue.length - 1];
+    const sameArtist = shuffled(base.filter((t) => last && t.artist === last.artist)).slice(0, 3);
+    const others = shuffled(base.filter((t) => !sameArtist.includes(t))).slice(0, 10 - sameArtist.length);
+    const picks = shuffled([...sameArtist, ...others]);
+    if (!picks.length) return false;
+    this.patch({ queue: [...s.queue, ...picks] });
+    return true;
+  }
+
+  /* ───────────── volume ───────────── */
+
+  private applyVolume() {
+    this.audio.volume = Math.max(0, Math.min(1, this.state.volume * this.fade));
+  }
+
+  setVolume(v: number) {
+    const volume = Math.max(0, Math.min(1, v));
+    this.patch({ volume });
+    this.applyVolume();
+    localStorage.setItem('evon:volume', String(volume));
+  }
+
+  toggleMute() {
+    if (this.state.volume > 0) {
+      this.volumeBeforeMute = this.state.volume;
+      this.setVolume(0);
+    } else {
+      this.setVolume(this.volumeBeforeMute || 1);
+    }
+  }
+
+  /* ───────────── sleep timer ───────────── */
+
+  setSleep(minutes: number | 'track') {
+    this.cancelSleep();
+    if (minutes === 'track') {
+      this.patch({ sleep: { endsAt: null, endOfTrack: true } });
+      return;
+    }
+    const endsAt = Date.now() + minutes * 60_000;
+    this.patch({ sleep: { endsAt, endOfTrack: false } });
+    this.sleepTimer = window.setInterval(() => {
+      const left = endsAt - Date.now();
+      if (left <= 0) {
+        this.audio.pause();
+        this.cancelSleep();
+      } else if (left < 8000) {
+        this.fade = Math.max(0, left / 8000); // gentle fade out
+        this.applyVolume();
+      }
+    }, 250);
+  }
+
+  cancelSleep() {
+    if (this.sleepTimer) clearInterval(this.sleepTimer);
+    this.sleepTimer = null;
+    this.fade = 1;
+    this.applyVolume();
+    this.patch({ sleep: { endsAt: null, endOfTrack: false } });
+  }
+
+  /* ───────────── media session (lock screen / notification) ───────────── */
+
+  private bindMediaSession() {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        /* unsupported action */
+      }
+    };
+    set('play', () => this.play());
+    set('pause', () => this.pause());
+    set('previoustrack', () => this.prev());
+    set('nexttrack', () => void this.next());
+    set('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));
+    set('seekbackward', (d) => this.seek(this.audio.currentTime - (d.seekOffset ?? 10)));
+    set('seekforward', (d) => this.seek(this.audio.currentTime + (d.seekOffset ?? 10)));
+    set('stop', () => this.pause());
+  }
+
+  private async updateMetadata(track: Track) {
+    const ms = navigator.mediaSession;
+    if (!ms || typeof MediaMetadata === 'undefined') return;
+    const art = await artworkUrl(track);
+    ms.metadata = new MediaMetadata({
+      title: track.title,
+      artist: track.artist,
+      album: track.album ?? '',
+      artwork: art ? [{ src: art, sizes: '512x512' }] : [{ src: new URL('icons/icon-512.png', document.baseURI).href, sizes: '512x512', type: 'image/png' }],
+    });
+    document.title = `${track.title} · ${track.artist}`;
+  }
+
+  private updatePositionState(force = false) {
+    const ms = navigator.mediaSession;
+    if (!ms?.setPositionState) return;
+    const now = Date.now();
+    if (!force && now - this.lastPositionState < 4000) return;
+    this.lastPositionState = now;
+    const duration = this.duration();
+    if (!duration) return;
+    try {
+      ms.setPositionState({
+        duration,
+        position: Math.min(this.audio.currentTime, duration),
+        playbackRate: this.audio.playbackRate || 1,
+      });
+    } catch {
+      /* ignore invalid state during track switches */
+    }
+    ms.playbackState = this.audio.paused ? 'paused' : 'playing';
+  }
+
+  /* ───────────── settings + persistence ───────────── */
+
+  private bindSettings() {
+    let lastEnabled: boolean | null = null;
+    let lastGains = '';
+    const apply = () => {
+      const s = settingsStore.get();
+      const gains = JSON.stringify(s.eqGains);
+      if (gains !== lastGains) {
+        lastGains = gains;
+        this.eq.setGains(s.eqGains);
+      }
+      if (s.eqEnabled !== lastEnabled) {
+        lastEnabled = s.eqEnabled;
+        // Do not build the audio graph until the EQ is actually wanted.
+        if (s.eqEnabled || this.eq.isBuilt) {
+          try {
+            const firstBuild = !this.eq.isBuilt;
+            this.eq.setEnabled(s.eqEnabled);
+            // the current stream was opened without CORS: reopen it so the EQ can hear it
+            if (firstBuild && this.state.index >= 0 && this.audio.src) {
+              void this.load(this.state.index, !this.audio.paused, this.audio.currentTime);
+            }
+          } catch (err) {
+            toast(errorText(err));
+          }
+        }
+      }
+    };
+    settingsStore.subscribe(apply);
+    apply();
+  }
+
+  private save() {
+    const s = this.state;
+    if (s.index < 0) return;
+    try {
+      localStorage.setItem(
+        SAVE_KEY,
+        JSON.stringify({
+          queue: s.queue.slice(0, 500),
+          index: s.index,
+          position: this.audio.currentTime || timeStore.get().position,
+          shuffle: s.shuffle,
+          repeat: s.repeat,
+          context: s.context,
+        }),
+      );
+    } catch {
+      /* storage full: not critical */
+    }
+  }
+
+  /** Restores the last queue (paused), so the app "picks up where you left off". */
+  restore() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved.queue) || !saved.queue.length) return;
+      const queue: Track[] = saved.queue.map((t: Track) => getTrack(t.id) ?? t);
+      const index = Math.min(Math.max(0, saved.index | 0), queue.length - 1);
+      this.patch({ queue, index, shuffle: !!saved.shuffle, repeat: saved.repeat ?? 'off', context: saved.context ?? '' });
+      timeStore.set({ position: saved.position || 0, duration: queue[index].duration ?? 0 });
+      void this.updateMetadata(queue[index]);
+    } catch {
+      /* corrupted state: start fresh */
+    }
+  }
+}
+
+export const player = new Player();

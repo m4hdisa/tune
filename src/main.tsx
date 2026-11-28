@@ -1,0 +1,64 @@
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { handleSpotifyRedirect } from './import/spotify';
+import { loadLibrary } from './lib/library';
+import { libraryStore } from './lib/libraryState';
+import { loadSettings } from './lib/settings';
+import { initTheme } from './lib/theme';
+import { errorText, toast } from './lib/toast';
+import { player } from './player/player';
+import '@fontsource-variable/noto-sans';
+import '@fontsource-variable/noto-sans-arabic';
+import '@fontsource-variable/vazirmatn';
+import './styles.css';
+
+function registerServiceWorker() {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker
+    .register('./sw.js', { scope: './' })
+    .then((reg) => {
+      const offerUpdate = (worker: ServiceWorker) =>
+        toast('A new version of tune is ready', { label: 'Update', run: () => worker.postMessage('skipWaiting') }, 15000);
+      if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w);
+        });
+      });
+      // check for updates when the app comes back to the foreground
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    })
+    .catch((err) => console.warn('Service worker registration failed', err));
+}
+
+async function boot() {
+  await loadSettings();
+  initTheme();
+  await loadLibrary();
+  player.restore();
+
+  // keep queued copies of tracks in sync with library changes (likes, downloads)
+  let prev = libraryStore.get().tracks;
+  libraryStore.subscribe(() => {
+    const next = libraryStore.get().tracks;
+    if (next === prev) return;
+    for (const t of player.state.queue) if (next[t.id] && next[t.id] !== prev[t.id]) player.refreshTrack(next[t.id]);
+    prev = next;
+  });
+
+  createRoot(document.getElementById('root')!).render(<App />);
+  registerServiceWorker();
+
+  handleSpotifyRedirect()
+    .then((done) => done && toast('Connected to Spotify'))
+    .catch((err) => toast(errorText(err)));
+}
+
+void boot();

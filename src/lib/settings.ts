@@ -1,0 +1,62 @@
+import { kvGet, kvSet } from './db';
+import { createStore } from './store';
+import type { Settings, SourceConfig } from './types';
+
+export const ACCENTS = [
+  '#ffffff', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
+  '#22d3ee', '#38bdf8', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
+  '#f43f5e', '#94a3b8', '#c8a27a',
+];
+
+const SETTINGS_VERSION = 2;
+
+const DEFAULT_SOURCES: SourceConfig[] = [
+  { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
+  { id: 'audius', kind: 'audius', name: 'Audius', enabled: true, options: {} },
+  { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: true, options: {} },
+  { id: 'radio', kind: 'radio', name: 'Internet radio', enabled: true, options: {} },
+  { id: 'demo', kind: 'catalog', name: 'Demo catalog', enabled: false, options: { url: './demo/manifest.json' } },
+];
+
+export const DEFAULT_SETTINGS: Settings = {
+  themeMode: 'dark',
+  accent: ACCENTS[0],
+  tintBackground: false,
+  playerStyle: 'classic',
+  autoplay: true,
+  autoDownloadLiked: true,
+  eqEnabled: false,
+  eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  eqPresetName: 'Flat',
+  eqCustomPresets: [],
+  sources: DEFAULT_SOURCES,
+  spotifyClientId: '',
+  youtubeApiKey: '',
+};
+
+export const settingsStore = createStore<Settings>(DEFAULT_SETTINGS);
+
+export async function loadSettings() {
+  const saved = await kvGet<Partial<Settings> & { version?: number }>('settings');
+  if (!saved) return;
+  let merged: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  if ((saved.version ?? 1) < 2) {
+    // v2: free sources + glass redesign defaults
+    const have = new Set(merged.sources.map((s) => s.id));
+    const added = DEFAULT_SOURCES.filter((s) => !have.has(s.id));
+    merged = {
+      ...merged,
+      sources: [...merged.sources.map((s) => (s.id === 'demo' ? { ...s, enabled: false } : s)), ...added],
+      accent: ACCENTS[0],
+      tintBackground: false,
+      playerStyle: 'classic',
+    };
+  }
+  settingsStore.set(merged);
+  if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  settingsStore.set((s) => ({ ...s, ...patch }));
+  void kvSet('settings', { ...settingsStore.get(), version: SETTINGS_VERSION });
+}

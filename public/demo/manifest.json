@@ -1,0 +1,33 @@
+{
+  "name": "Demo catalog",
+  "description": "Synthesized demo tracks for testing.",
+  "tracks": [
+    {
+      "id": "demo-1",
+      "title": "Glass Harbor",
+      "artist": "Demo Ensemble",
+      "album": "Evon Demos",
+      "duration": 24,
+      "url": "demo-1.wav",
+      "artwork": "demo-1.svg"
+    },
+    {
+      "id": "demo-2",
+      "title": "Night Bus",
+      "artist": "Demo Ensemble",
+      "album": "Evon Demos",
+      "duration": 24,
+      "url": "demo-2.wav",
+      "artwork": "demo-2.svg"
+    },
+    {
+      "id": "demo-3",
+      "title": "Paper Planes",
+      "artist": "Synth Club",
+      "album": "Evon Demos",
+      "duration": 24,
+      "url": "demo-3.wav",
+      "artwork": "demo-3.svg"
+    }
+  ]
+}
