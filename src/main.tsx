@@ -6,6 +6,7 @@ import { libraryStore } from './lib/libraryState';
 import { isNativeApp } from './lib/platform';
 import { loadSettings } from './lib/settings';
 import { initTheme } from './lib/theme';
+import { checkForUpdates } from './lib/updates';
 import { errorText, toast } from './lib/toast';
 import { player } from './player/player';
 import '@fontsource-variable/noto-sans';
@@ -58,6 +59,8 @@ async function boot() {
 
   createRoot(document.getElementById('root')!).render(<App />);
   registerServiceWorker();
+  // installed apps: look for a newer GitHub release once per launch, after startup settles
+  setTimeout(() => void checkForUpdates(), 5000);
 
   handleSpotifyRedirect()
     .then((done) => done && toast('Connected to Spotify'))

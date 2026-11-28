@@ -14,6 +14,7 @@ import { settingsStore } from '../../lib/settings';
 import { AddFilesButton, Cover, EmptyState, PageHeader, Segmented, TrackRow } from '../components';
 import { useDebounced, useOnline } from '../hooks';
 import {
+  IconClose,
   IconCloud,
   IconDownload,
   IconImport,
@@ -185,6 +186,7 @@ function Discover() {
 /* ───────────────────────── home ───────────────────────── */
 
 export function HomePage() {
+  const [welcomeHidden, setWelcomeHidden] = useState(() => localStorage.getItem('tune:welcome-dismissed') === '1');
   const { tracks, playlists, loaded } = useStore(libraryStore);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const online = useOnline();
@@ -222,7 +224,19 @@ export function HomePage() {
 
       {!all.length && !lists.length ? (
         <>
+          {!welcomeHidden && (
           <div className="welcome glass">
+            <button
+              className="icon-btn subtle welcome-close"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={() => {
+                localStorage.setItem('tune:welcome-dismissed', '1');
+                setWelcomeHidden(true);
+              }}
+            >
+              <IconClose size={18} />
+            </button>
             <h2>Your music, everywhere. Even offline.</h2>
             <p className="dim">Play something from Discover below, add songs from this device, or import a playlist.</p>
             <div className="welcome-actions">
@@ -232,6 +246,7 @@ export function HomePage() {
               </button>
             </div>
           </div>
+          )}
           {online && <Discover />}
         </>
       ) : (

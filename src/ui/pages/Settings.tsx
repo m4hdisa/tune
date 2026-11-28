@@ -10,6 +10,7 @@ import type { PlayerStyle, SourceConfig, ThemeMode } from '../../lib/types';
 import { EQ_BANDS, EQ_LIMIT, EQ_PRESETS } from '../../player/eq';
 import { SOURCE_KINDS } from '../../sources/registry';
 import { isNativeApp } from '../../lib/platform';
+import { APP_VERSION, checkForUpdates } from '../../lib/updates';
 import { PageHeader, ProgressBar, Segmented, Toggle } from '../components';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronRight, IconPlus, IconRefresh, IconTrash } from '../icons';
 import { navigate } from '../router';
@@ -356,7 +357,12 @@ export function SettingsPage() {
 
       <section className="settings-section">
         <h2 className="section-title">About</h2>
-        <Row label="tune" hint="Offline-first music player. Lyrics by LRCLIB." />
+        <Row label="tune" hint={`Version ${APP_VERSION}. Offline-first music player. Lyrics by LRCLIB.`} />
+        {isNativeApp() && (
+          <Row label="Check for updates" hint="Updates come from the app's GitHub releases" onClick={() => void checkForUpdates(true)}>
+            <IconRefresh size={18} />
+          </Row>
+        )}
       </section>
     </div>
   );
