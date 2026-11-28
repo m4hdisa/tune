@@ -78,13 +78,49 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-si
 .selectable { user-select: all; }
 .error-text { color: var(--danger); font-size: 14px; }
 
-/* ───────────────────────── glass material ───────────────────────── */
+/* ───────────────────────── liquid glass ─────────────────────────
+   Web approximation of Apple's Liquid Glass (no official web version exists):
+   - clear glass: light blur + strong saturation, so colour behind glows through
+   - specular sheen on the upper half (light from above)
+   - gradient rim drawn with a masked 1px border: bright where light hits (top-left),
+     faint on the far edge, like the edge of a lens
+   - inner glow + soft drop shadow for thickness
+   Surfaces set --glass-fill to choose clear (default) or the denser variant. */
+:root { --glass-blur: 18px; --glass-sheen: .1; --rim-a: .55; --rim-b: .08; --rim-c: .2; --glass-inner: .05; }
+[data-theme=light] { --glass-blur: 22px; --glass-sheen: .55; --rim-a: .95; --rim-b: .35; --rim-c: .7; --glass-inner: .22; }
+.player-bar, .sheet, .toast { --glass-fill: var(--glass-strong); }
+
 .glass, .sidebar, .tabbar, .mini-player, .player-bar, .sheet, .toast, .np-bottom {
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
-  border: 0.5px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow);
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,var(--glass-sheen)) 0%, rgba(255,255,255,0) 48%),
+    var(--glass-fill, var(--glass));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(1.05);
+  backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(1.05);
+  border: 0;
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,var(--rim-c)),
+    inset 0 -1px 1px rgba(255,255,255,var(--rim-b)),
+    inset 0 0 28px rgba(255,255,255,var(--glass-inner)),
+    var(--shadow);
+}
+.glass::before, .sidebar::before, .tabbar::before, .mini-player::before, .player-bar::before, .sheet::before, .toast::before, .np-bottom::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg,
+    rgba(255,255,255,var(--rim-a)) 0%,
+    rgba(255,255,255,var(--rim-b)) 32%,
+    rgba(255,255,255,0) 58%,
+    rgba(255,255,255,var(--rim-c)) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
 }
 
 /* Blurred current artwork behind the whole app: the colour the glass picks up. */
@@ -116,7 +152,7 @@ body.has-player .content { padding-bottom: calc(var(--tabbar-h) + var(--mini-h) 
 @media (min-width: 900px) {
   .sidebar { position: fixed; z-index: 10; top: 12px; bottom: 12px; left: 12px; width: calc(var(--sidebar-w) - 24px); display: flex; flex-direction: column; padding: 16px 10px 10px; border-radius: var(--r-xl); }
   .content { margin-left: var(--sidebar-w); margin-right: 0; max-width: none; padding: 28px 36px 48px 24px; }
-  .content > .page { max-width: 1080px; }
+  .content > .page { max-width: 1480px; margin: 0 auto; }
   body.has-player .content { padding-bottom: calc(var(--bar-h) + 48px); }
   .tabbar, .bottom-dock::before { display: none; }
   .bottom-dock { left: var(--sidebar-w); right: 12px; bottom: 12px; padding: 0; }
@@ -424,7 +460,7 @@ input[type=range].vertical { width: 28px; height: 170px; writing-mode: vertical-
 .sheet-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; padding: 0 8px calc(var(--safe-b) + 8px); background: rgba(0,0,0,.32); animation: fade .2s; }
 @media (min-width: 700px) { .sheet-backdrop { align-items: center; } }
 @keyframes fade { from { opacity: 0; } }
-.sheet { width: 100%; max-width: 480px; max-height: 82dvh; overflow-y: auto; padding: 8px 10px 12px; border-radius: var(--r-xl); background: var(--glass-strong); animation: sheet-in .35s var(--ease); }
+.sheet { width: 100%; max-width: 480px; max-height: 82dvh; overflow-y: auto; padding: 8px 10px 12px; border-radius: var(--r-xl); animation: sheet-in .35s var(--ease); }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(40px) scale(.98); } }
 .sheet-handle { width: 36px; height: 5px; margin: 2px auto 10px; border-radius: 3px; background: var(--fg-faint); }
 .sheet-title { margin-bottom: 10px; padding: 0 20px; font-size: 14px; font-weight: 600; text-align: center; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -446,7 +482,7 @@ input[type=range].vertical { width: 28px; height: 170px; writing-mode: vertical-
 .toasts { position: fixed; left: 0; right: 0; z-index: 120; bottom: calc(var(--tabbar-h) + var(--safe-b) + 24px); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px; pointer-events: none; }
 body.has-player .toasts { bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--gap) + var(--safe-b) + 24px); }
 @media (min-width: 900px) { .toasts, body.has-player .toasts { left: var(--sidebar-w); bottom: calc(var(--bar-h) + 28px); } }
-.toast { display: flex; align-items: center; gap: 14px; max-width: 520px; padding: 11px 18px; border-radius: 999px; background: var(--glass-strong); color: var(--fg); font-size: 14px; font-weight: 500; pointer-events: auto; animation: sheet-in .3s var(--ease); }
+.toast { display: flex; align-items: center; gap: 14px; max-width: 520px; padding: 11px 18px; border-radius: 999px; color: var(--fg); font-size: 14px; font-weight: 500; pointer-events: auto; animation: sheet-in .3s var(--ease); }
 .toast-action { color: var(--accent-text); font-weight: 700; white-space: nowrap; }
 
 /* ───────────────────────── mini player (phones) ───────────────────────── */
@@ -462,7 +498,7 @@ body.has-player .toasts { bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--g
 .play-btn.loading, .bar-play.loading { animation: pulse 1s ease-in-out infinite; }
 
 /* ───────────────────────── player bar (desktop) ───────────────────────── */
-.player-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px) minmax(0, 1fr); align-items: center; gap: 20px; height: var(--bar-h); padding: 0 16px 0 14px; border-radius: 22px; background: var(--glass-strong); }
+.player-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px) minmax(0, 1fr); align-items: center; gap: 20px; height: var(--bar-h); padding: 0 16px 0 14px; border-radius: 22px; }
 .bar-track { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
 .bar-cover { display: inline-flex; flex-shrink: 0; overflow: hidden; border-radius: var(--r-sm); box-shadow: var(--shadow-sm); }
 .bar-cover .cover { border-radius: var(--r-sm) !important; }
@@ -659,3 +695,29 @@ body.has-player .toasts { bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--g
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .sidebar, .tabbar, .mini-player, .player-bar, .sheet, .toast, .np-bottom { background: var(--bg-elev); }
 }
+
+/* wide screens: content fills the space next to the sidebar (centred, capped), bigger artwork */
+@media (min-width: 1600px) {
+  .h-scroll { grid-auto-columns: 196px; gap: 24px; }
+  .content { padding-left: 32px; padding-right: 44px; }
+}
+
+/* ───────────────────────── accent colour ─────────────────────────
+   One accent (Settings → Colour) used consistently for: selection, primary actions,
+   progress, switches and the now-playing track. White accent = monochrome look. */
+.side-link.active, .tabbar button.active { background: var(--accent-soft); }
+.side-link.active .side-icon, .tabbar button.active, .quick svg, .side-search.active svg { color: var(--accent-text); }
+.side-search.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-text) 55%, transparent); }
+.btn.primary, .btn.primary:hover:not(:disabled), .chip.active, .bar-play, .card.current .card-play { background: var(--accent); color: var(--on-accent); }
+.segmented button.active { color: var(--accent-text); }
+.toggle.on { background: var(--switch-on); }
+.quick-count { background: var(--accent-soft); color: var(--accent-text); }
+.mini-progress, .progress-bar div { background: var(--accent); opacity: 1; }
+.bar-seek::-webkit-slider-runnable-track, .volume.compact input::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--accent) var(--pct), var(--fill-strong) var(--pct)); }
+.bar-seek::-moz-range-track, .volume.compact input::-moz-range-track { background: linear-gradient(90deg, var(--accent) var(--pct), var(--fill-strong) var(--pct)); }
+.bar-seek::-webkit-slider-thumb { background: var(--accent); }
+.bar-seek::-moz-range-thumb { background: var(--accent); }
+.eq-line { stroke: var(--accent); }
+.eq-fill { fill: var(--accent-soft); }
+input[type=range].vertical { accent-color: var(--accent); }
+.dl-ring { background: conic-gradient(var(--accent) var(--p), var(--fill) 0); }

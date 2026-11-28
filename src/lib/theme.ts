@@ -86,6 +86,10 @@ export function applyTheme() {
     '--accent': accentFill,
     '--accent-text': accentText,
     '--on-accent': luminance(accentFill) > 0.4 ? '#000000' : '#ffffff',
+    // switches: the accent when it is a real colour, iOS green when the accent is white/black
+    '--switch-on': luminance(accent) > 0.85 || luminance(accent) < 0.02 ? '#34c759' : accent,
+    // soft accent wash for selected rows / pills
+    '--accent-soft': `color-mix(in srgb, ${accentFill} ${dark ? 22 : 14}%, transparent)`,
   });
 
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
