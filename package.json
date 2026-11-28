@@ -13,7 +13,8 @@
     "icons:android": "node scripts/make-android-assets.mjs",
     "android:sync": "npm run build && cap sync android",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
