@@ -2,6 +2,11 @@
 
 Offline-first music player as a PWA: one codebase for the web, Android and iOS.
 
+**Open / install:** https://m4hdisa.github.io/tune/
+(Android Chrome: menu → Install app · iPhone Safari: Share → Add to Home Screen · Desktop Chrome/Edge: install icon in the address bar)
+
+Every push to `main` is built and deployed to GitHub Pages by `.github/workflows/deploy.yml`.
+
 - Turntable (vinyl) and classic players, 20 accent colours, light/dark
 - Synced lyrics from [LRCLIB](https://lrclib.net), cached for offline use
 - 10-band equalizer with presets and your own presets
