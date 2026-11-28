@@ -9,7 +9,8 @@ import { IconHeartFill, IconPause } from '../icons';
 import { getSources } from '../../sources/registry';
 import type { BrowseShelf } from '../../sources/types';
 import { rankTracks } from '../../lib/rank';
-import { expandQuery } from '../../lib/persian';
+import { expandQuery, hasPersian } from '../../lib/persian';
+import { finglishSpellings } from '../../lib/finglish';
 import { settingsStore } from '../../lib/settings';
 import { AddFilesButton, Cover, EmptyState, PageHeader, Segmented, TrackRow } from '../components';
 import { useDebounced, useOnline } from '../hooks';
@@ -375,6 +376,7 @@ export function SearchPage() {
   const playlists = useStore(libraryStore, (s) => s.playlists);
   const [recent, setRecent] = useState<string[]>(() => JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'));
   const queries = useMemo(() => (query ? expandQuery(query) : []), [query]);
+  const [latin, setLatin] = useState<string[]>([]);
 
   useEffect(() => {
     setFound([]);
@@ -398,12 +400,32 @@ export function SearchPage() {
         })
         .finally(() => alive && setPending((n) => n - 1));
     }
+    // Persian typed in Persian script: uploads on Audius / Archive are titled in Finglish,
+    // so search those sources again with the Latin spellings iTunes gives for the query.
+    setLatin([]);
+    if (hasPersian(query)) {
+      setPending((n) => n + 1);
+      void finglishSpellings(query)
+        .then((list) => {
+          if (!alive || !list.length) return;
+          setLatin(list);
+          const latinSources = sources.filter((s) => s.kind !== 'local' && s.kind !== 'radio');
+          setPending((n) => n + latinSources.length * list.length);
+          for (const s of latinSources)
+            for (const qq of list)
+              s.search(qq, 20)
+                .then((tracks) => alive && setFound((prev) => [...prev, ...tracks]))
+                .catch(() => undefined)
+                .finally(() => alive && setPending((n) => n - 1));
+        })
+        .finally(() => alive && setPending((n) => n - 1));
+    }
     return () => {
       alive = false;
     };
   }, [queries]);
 
-  const ranked = useMemo(() => rankTracks(queries, found), [queries, found]);
+  const ranked = useMemo(() => rankTracks([...queries, ...latin], found, hasPersian(query)), [queries, latin, found]);
   const songs = ranked.filter((t) => !t.extra?.live);
   const stations = ranked.filter((t) => t.extra?.live);
   const visibleSongs = showAll ? songs : songs.slice(0, 25);

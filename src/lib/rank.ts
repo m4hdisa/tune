@@ -10,14 +10,15 @@ import type { Track } from './types';
  *  3. Popularity (plays on Audius, downloads on Internet Archive, listeners on radio)
  *  4. How well the text matches the query
  */
-export function rankTracks(queries: string[], tracks: Track[]): Track[] {
+/** persianIntent: the user typed Persian, so close matches count as Persian content even when titled in Finglish. */
+export function rankTracks(queries: string[], tracks: Track[], persianIntent = false): Track[] {
   const library = libraryStore.get().tracks;
   const seen = new Set<string>();
   return tracks
     .filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
     .map((t) => {
       const relevance = Math.max(0, ...queries.map((q) => searchScore(q, t)));
-      const persian = t.extra?.persian === true || isPersianContent(t.title, t.artist, t.album);
+      const persian = t.extra?.persian === true || isPersianContent(t.title, t.artist, t.album) || (persianIntent && relevance >= 0.6);
       const popularity = Math.log10(1 + Math.max(0, Number(t.extra?.popularity) || 0));
       const owned = t.sourceId === 'local' || !!library[t.id];
       const score = (relevance || 0.5) * 2 + (persian ? 5 : 0) + (owned ? 3 : 0) + popularity * 0.9;
