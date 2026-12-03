@@ -30,6 +30,7 @@ import { ImportPage } from './ui/pages/Import';
 import { RadioPage } from './ui/pages/Radio';
 import { MissingPage, PlaylistPage } from './ui/pages/Playlist';
 import { EqualizerPage, SettingsPage } from './ui/pages/Settings';
+import { YoutubeChannelPage, YoutubePlaylistPage } from './ui/pages/Youtube';
 import { match, navigate, useRoute } from './ui/router';
 
 function Page({ route }: { route: string }) {
@@ -42,6 +43,8 @@ function Page({ route }: { route: string }) {
     return <LibraryPage tab={['liked', 'offline', 'playlists'].includes(tab) ? tab : 'songs'} />;
   }
   if ((m = match('/playlist/:id', route))) return <PlaylistPage id={m.id} />;
+  if ((m = match('/yt/playlist/:id', route))) return <YoutubePlaylistPage id={m.id} />;
+  if ((m = match('/yt/channel/:id', route))) return <YoutubeChannelPage id={m.id} />;
   if (route.startsWith('/import')) return <ImportPage />;
   if (route === '/radio') return <RadioPage />;
   if (route === '/missing') return <MissingPage />;

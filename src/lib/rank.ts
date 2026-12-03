@@ -1,6 +1,7 @@
 import { libraryStore } from './libraryState';
 import { searchScore } from './match';
 import { isPersianContent } from './persian';
+import { getSources } from '../sources/registry';
 import type { Track } from './types';
 
 /**
@@ -13,6 +14,9 @@ import type { Track } from './types';
 /** persianIntent: the user typed Persian, so close matches count as Persian content even when titled in Finglish. */
 export function rankTracks(queries: string[], tracks: Track[], persianIntent = false): Track[] {
   const library = libraryStore.get().tracks;
+  // Source priority follows the order in Settings: sources higher up in the
+  // list (YouTube first by default) get a boost, so their results lead.
+  const order = new Map(getSources().map((s, i, arr) => [s.id, (arr.length - 1 - i) * 1.5]));
   const seen = new Set<string>();
   return tracks
     .filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
@@ -21,7 +25,8 @@ export function rankTracks(queries: string[], tracks: Track[], persianIntent = f
       const persian = t.extra?.persian === true || isPersianContent(t.title, t.artist, t.album) || (persianIntent && relevance >= 0.6);
       const popularity = Math.log10(1 + Math.max(0, Number(t.extra?.popularity) || 0));
       const owned = t.sourceId === 'local' || !!library[t.id];
-      const score = (relevance || 0.5) * 2 + (persian ? 5 : 0) + (owned ? 3 : 0) + popularity * 0.9;
+      const priority = order.get(t.sourceId) ?? 0;
+      const score = (relevance || 0.5) * 2 + (persian ? 5 : 0) + (owned ? 3 : 0) + popularity * 0.9 + priority;
       return { t, score };
     })
     .sort((a, b) => b.score - a.score)

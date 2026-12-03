@@ -8,9 +8,11 @@ export const ACCENTS = [
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 6;
+const SETTINGS_VERSION = 7;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
+  // first in the list = first in search results (rank.ts reads this order)
+  { id: 'youtube', kind: 'youtube', name: 'YouTube', enabled: true, options: {} },
   { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
   { id: 'audius', kind: 'audius', name: 'Audius', enabled: true, options: {} },
   { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: true, options: {} },
@@ -65,6 +67,10 @@ export async function loadSettings() {
   if ((saved.version ?? 1) < 6 && ['#2563eb', '#ff5c7a'].includes(merged.accent.toLowerCase())) {
     // v6: back to the monochrome look (white accent) by request
     merged = { ...merged, accent: '#ffffff' };
+  }
+  if ((saved.version ?? 1) < 7 && !merged.sources.some((s) => s.id === 'youtube')) {
+    // v7: YouTube source — added at the top so it leads search results
+    merged = { ...merged, sources: [...DEFAULT_SOURCES.filter((s) => s.id === 'youtube'), ...merged.sources] };
   }
   settingsStore.set(merged);
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });

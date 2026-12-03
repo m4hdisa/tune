@@ -7,6 +7,7 @@ import { jamendoSourceKind } from './jamendo';
 import { localSourceKind } from './local';
 import { radioSourceKind } from './radio';
 import type { MusicSource, SourceKindInfo } from './types';
+import { youtubeSourceKind } from './youtube';
 // import { templateSourceKind } from './template';
 
 /**
@@ -14,6 +15,7 @@ import type { MusicSource, SourceKindInfo } from './types';
  * (templateSourceKind is left out on purpose: it does nothing until implemented.)
  */
 export const SOURCE_KINDS: SourceKindInfo[] = [
+  youtubeSourceKind,
   localSourceKind,
   audiusSourceKind,
   archiveSourceKind,

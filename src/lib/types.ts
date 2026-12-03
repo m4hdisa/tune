@@ -32,6 +32,19 @@ export interface Track extends TrackMeta {
   fileKey?: string;
 }
 
+/** A non-track search hit (an artist channel, a playlist) shown as a card on the Search page. */
+export interface SearchEntity {
+  kind: 'artist' | 'playlist';
+  /** Which source produced it (`youtube`, …). */
+  sourceId: string;
+  title: string;
+  subtitle?: string;
+  /** Remote artwork URL, when the source has one. */
+  artwork?: string;
+  /** In-app route that opens this entity, e.g. `/yt/channel/UC…`. */
+  path: string;
+}
+
 export interface PlaylistItem {
   /** Stable key for React lists and reordering. */
   key: string;

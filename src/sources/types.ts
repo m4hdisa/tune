@@ -1,4 +1,4 @@
-import type { SourceConfig, Track, TrackMeta } from '../lib/types';
+import type { SearchEntity, SourceConfig, Track, TrackMeta } from '../lib/types';
 
 /**
  * A music source: anything that can find songs and give the player a URL to
@@ -39,6 +39,19 @@ export interface MusicSource {
 
   /** Optional: URL to download for offline use, if different from the stream URL. */
   getDownloadUrl?(track: Track): Promise<string>;
+
+  /**
+   * Optional: non-track results for the search page (artist channels,
+   * playlists). The returned `path` is an in-app route the UI can navigate to.
+   */
+  searchEntities?(query: string, limit?: number): Promise<SearchEntity[]>;
+
+  /**
+   * Optional: fetch the audio bytes yourself, for sources whose stream URL
+   * cannot be read with `fetch()` (no CORS). Used instead of getDownloadUrl
+   * when present; must resolve to a Blob ready for the media cache.
+   */
+  downloadAudio?(track: Track, onProgress?: (p: number) => void): Promise<Blob>;
 
   /** Optional: shelves for the Home "Discover" area (trending, popular, …). */
   browse?(): Promise<BrowseShelf[]>;

@@ -71,7 +71,25 @@ function parseLength(v: string | undefined) {
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 /** Spoken-word uploads that turn up for singer names (e.g. "Sattar" inside a preacher's name). */
-const NOT_MUSIC = /\b(quran|qur'?an|bayan|tafsir|khutba|sermon|lecture|audiobook|podcast|dua)\b|قرآن|سخنرانی|تفسیر/i;
+const NOT_MUSIC = /\b(quran|qur'?an|bayan|tafsir|khutba|sermon|lecture|audiobook|podcast|dua|narrat|read by)\b|قرآن|سخنرانی|تفسیر/i;
+
+/** Words too generic to prove relevance on their own. */
+const STOP_WORDS = new Set(['the', 'and', 'for', 'you', 'your', 'with', 'from', 'that', 'this', 'are', 'not', 'vol', 'track']);
+
+/**
+ * The archive query matches loosely across all metadata, so an unrelated talk
+ * or audiobook that merely shares the word "to" turns up for "how to tie a
+ * tie" (measured 2026-12-03) — keep an upload only when its title or creator
+ * contains a real word from the query. No usable words → no filtering.
+ */
+function matchesQuery(q: string) {
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+  if (!words.length) return () => true;
+  return (doc: ArchiveDoc) => {
+    const hay = `${String(doc.title ?? '')} ${Array.isArray(doc.creator) ? doc.creator.join(' ') : (doc.creator ?? '')}`.toLowerCase();
+    return words.some((w) => hay.includes(w));
+  };
+}
 
 export const archiveSourceKind: SourceKindInfo = {
   kind: 'archive',
@@ -170,8 +188,9 @@ export const archiveSourceKind: SourceKindInfo = {
       async search(query, limit = 30) {
         const q = clean(query);
         if (!q) return [];
-        const docs = await searchItems(q, 8);
-        return interleave(await Promise.all(docs.map(itemTracks)), limit);
+        const docs = (await searchItems(q, 8)).filter(matchesQuery(q));
+        const groups = (await Promise.all(docs.map(itemTracks))).map((g) => g.filter((t) => !NOT_MUSIC.test(`${t.title} ${t.album ?? ''}`)));
+        return interleave(groups, limit);
       },
 
       async match(meta) {

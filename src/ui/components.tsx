@@ -325,7 +325,9 @@ export function TrackRow({
   const isCurrent = useStore(playerStore, (s) => s.queue[s.index]?.id === track.id);
   const playing = useStore(playerStore, (s) => s.playing);
   const online = useOnline();
-  const unavailable = !online && !stored.offline;
+  // `blocked` = the source already told us this video is unavailable
+  const blocked = !!stored.extra?.blocked;
+  const unavailable = (!online && !stored.offline) || blocked;
 
   const popularity = Number(stored.extra?.popularity) || 0;
   const live = !!stored.extra?.live;
@@ -333,7 +335,12 @@ export function TrackRow({
   return (
     <div className={`track-row ${isCurrent ? 'current' : ''} ${unavailable ? 'unavailable' : ''}`}>
       {showIndex && index !== undefined && <span className="track-index">{String(index + 1).padStart(2, '0')}</span>}
-      <button className="track-main" onClick={onPlay} disabled={unavailable}>
+      <button
+        className="track-main"
+        onClick={onPlay}
+        disabled={unavailable}
+        title={blocked ? 'YouTube marks this video as unavailable (blocked or removed)' : undefined}
+      >
         <div className="track-cover">
           <Cover track={stored} size={58} radius={10} />
           {isCurrent ? (
@@ -441,6 +448,13 @@ export function TrackMenu({ track, extra }: { track: Track; extra?: ReactNode })
       )}
       {track.sourceId !== 'local' && track.offline && (
         <MenuItem icon={<IconTrash size={20} />} label="Remove download" onClick={() => void removeDownload(track)} />
+      )}
+      {typeof track.extra?.channelId === 'string' && track.extra.channelId.startsWith('UC') && (
+        <MenuItem
+          icon={<IconUserBold size={20} />}
+          label="Go to artist"
+          onClick={() => navigate(`/yt/channel/${String(track.extra?.channelId)}`)}
+        />
       )}
       {extra}
       {inLibrary && (

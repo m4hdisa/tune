@@ -3,16 +3,17 @@ import { kvGet, kvSet, recentHistory } from '../../lib/db';
 import { createPlaylist, downloadTracks, isMissing, libraryStore, playableItems } from '../../lib/library';
 import { searchScore } from '../../lib/match';
 import { useStore } from '../../lib/store';
-import type { Playlist, Track } from '../../lib/types';
+import type { Playlist, SearchEntity, Track } from '../../lib/types';
 import { player, playerStore } from '../../player/player';
 import { IconHeartFill, IconPause } from '../icons';
 import { getSources } from '../../sources/registry';
 import type { BrowseShelf } from '../../sources/types';
 import { rankTracks } from '../../lib/rank';
-import { expandQuery, hasPersian } from '../../lib/persian';
+import { expandQuery, hasPersian, isPersianContent } from '../../lib/persian';
 import { finglishSpellings } from '../../lib/finglish';
 import { settingsStore } from '../../lib/settings';
 import { AddFilesButton, Cover, EmptyState, PageHeader, Segmented, TrackRow } from '../components';
+import { readFollows, type YtFollow } from './Youtube';
 import { useDebounced, useOnline } from '../hooks';
 import {
   IconClose,
@@ -58,6 +59,19 @@ function PlaylistCard({ p }: { p: Playlist }) {
       </span>
       <span className="card-title" dir="auto">{p.name}</span>
       <span className="card-sub">{p.items.length} songs</span>
+    </button>
+  );
+}
+
+/** A non-track search hit: an artist channel or a YouTube playlist. */
+function EntityCard({ e }: { e: SearchEntity }) {
+  return (
+    <button className="card" onClick={() => navigate(e.path)}>
+      <span className="card-img">
+        <Cover url={e.artwork} seed={e.title} size="100%" radius={e.kind === 'artist' ? 100 : 8} />
+      </span>
+      <span className="card-title" dir="auto">{e.title}</span>
+      <span className="card-sub" dir="auto">{e.subtitle ?? (e.kind === 'artist' ? 'Artist' : 'Playlist')}</span>
     </button>
   );
 }
@@ -370,16 +384,23 @@ export function SearchPage() {
   const [q, setQ] = useState('');
   const query = useDebounced(q.trim(), 350);
   const [found, setFound] = useState<Track[]>([]);
+  const [entities, setEntities] = useState<SearchEntity[]>([]);
   const [pending, setPending] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
   const playlists = useStore(libraryStore, (s) => s.playlists);
+  const libraryTracks = useStore(libraryStore, (s) => s.tracks);
   const [recent, setRecent] = useState<string[]>(() => JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'));
+  const [follows, setFollows] = useState<YtFollow[]>(() => readFollows());
   const queries = useMemo(() => (query ? expandQuery(query) : []), [query]);
   const [latin, setLatin] = useState<string[]>([]);
 
+  // artists followed from a channel page show up here as quick chips
+  useEffect(() => setFollows(readFollows()), [query]);
+
   useEffect(() => {
     setFound([]);
+    setEntities([]);
     setErrors([]);
     setShowAll(false);
     if (!queries.length) {
@@ -398,6 +419,15 @@ export function SearchPage() {
           console.warn(s.name, err);
           if (alive) setErrors((e) => (e.includes(s.name) ? e : [...e, s.name]));
         })
+        .finally(() => alive && setPending((n) => n - 1));
+    }
+    // non-track hits (artist channels, YouTube playlists) — one request per source
+    for (const s of sources) {
+      if (!s.searchEntities) continue;
+      setPending((n) => n + 1);
+      s.searchEntities(queries[0], 8)
+        .then((list) => alive && setEntities((prev) => [...prev, ...list]))
+        .catch(() => undefined)
         .finally(() => alive && setPending((n) => n - 1));
     }
     // Persian typed in Persian script: uploads on Audius / Archive are titled in Finglish,
@@ -425,7 +455,19 @@ export function SearchPage() {
     };
   }, [queries]);
 
-  const ranked = useMemo(() => rankTracks([...queries, ...latin], found, hasPersian(query)), [queries, latin, found]);
+  // Sources answer with whatever loosely matches their text index — measured
+  // 2026-12-03: "how to tie a tie" filled Songs with a folk-recordings album
+  // that merely contained the word "tie". Anything that shares no query word
+  // (after all spelling variants) is dropped unless it's Persian content or
+  // already in the library, so a non-music query shows nothing instead.
+  const ranked = useMemo(() => {
+    const all = rankTracks([...queries, ...latin], found, hasPersian(query));
+    const spellings = [...queries, ...latin];
+    return all.filter((t) => {
+      if (spellings.some((s) => searchScore(s, t) > 0)) return true;
+      return isPersianContent(t.title, t.artist, t.album) || t.sourceId === 'local' || !!libraryTracks[t.id];
+    });
+  }, [queries, latin, found, query, libraryTracks]);
   const songs = ranked.filter((t) => !t.extra?.live);
   const stations = ranked.filter((t) => t.extra?.live);
   const visibleSongs = showAll ? songs : songs.slice(0, 25);
@@ -480,6 +522,19 @@ export function SearchPage() {
         </section>
       )}
 
+      {!query && follows.length > 0 && (
+        <section>
+          <h2 className="section-title">Artists you follow</h2>
+          <div className="chips">
+            {follows.map((f) => (
+              <button key={f.id} className="chip" onClick={() => navigate(`/yt/channel/${f.id}`)}>
+                {f.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {!query && !recent.length && (
         <EmptyState icon={<IconSearch size={36} />} title="Search every source" text="Results come from your device and every music source enabled in Settings." />
       )}
@@ -490,6 +545,17 @@ export function SearchPage() {
           <div className="h-scroll">
             {matchingPlaylists.map((p) => (
               <PlaylistCard key={p.id} p={p} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {entities.length > 0 && (
+        <section>
+          <h2 className="section-title">Artists &amp; playlists</h2>
+          <div className="h-scroll">
+            {entities.slice(0, 10).map((e) => (
+              <EntityCard key={`${e.kind}:${e.path}`} e={e} />
             ))}
           </div>
         </section>
