@@ -38,11 +38,11 @@
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.4);
   --overlay: rgba(0, 0, 0, 0.5);
-  --accent: #fa2d48;
-  --accent-text: #fa2d48;
-  --on-accent: #ffffff;
-  --accent-soft: rgba(250, 45, 72, 0.16);
-  --switch-on: #fa2d48;
+  --accent: #ffffff;
+  --accent-text: #ffffff;
+  --on-accent: #000000;
+  --accent-soft: rgba(255, 255, 255, 0.14);
+  --switch-on: #30d158;
   --danger: #ff453a;
   --live: #ff453a;
 

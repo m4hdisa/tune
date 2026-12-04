@@ -122,4 +122,4 @@ Apps: `npm run desktop:build` (Tauri, needs Rust) and `npm run android:sync` (Ca
 - Lyrics from [LRCLIB](https://lrclib.net).
 - Music from [YouTube](https://www.youtube.com), [Audius](https://audius.co), the [Internet Archive](https://archive.org) and [Jamendo](https://www.jamendo.com). tune is not affiliated with any of them.
 - Icons from [Phosphor](https://phosphoricons.com); fonts Geist, Vazirmatn and Noto Sans.
-- Browse category artwork made with [Higgsfield](https://higgsfield.ai).
+- The app icon and the Browse category artwork were made with [Higgsfield](https://higgsfield.ai).

@@ -3,7 +3,7 @@ import { createStore } from './store';
 import type { Settings, SourceConfig } from './types';
 
 export const ACCENTS = [
-  '#fa2d48', '#ffffff', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
+  '#ffffff', '#fa2d48', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
   '#22d3ee', '#38bdf8', '#2563eb', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
@@ -22,7 +22,7 @@ const DEFAULT_SOURCES: SourceConfig[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
-  accent: '#fa2d48',
+  accent: '#ffffff',
   tintBackground: false,
   ambientArtwork: true,
   playerStyle: 'classic',

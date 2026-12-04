@@ -119,6 +119,6 @@ npm run preview    # serves dist/ at http://127.0.0.1:4173, service worker on
 - متن آهنگ‌ها از [LRCLIB](https://lrclib.net).
 - موسیقی از [YouTube](https://www.youtube.com)، [Audius](https://audius.co)، [Internet Archive](https://archive.org) و [Jamendo](https://www.jamendo.com). tune وابسته به هیچ‌کدوم از این‌ها نیست.
 - آیکون‌ها از [Phosphor](https://phosphoricons.com)؛ فونت‌های Geist، Vazirmatn و Noto Sans.
-- تصاویر دسته‌بندی‌ها با [Higgsfield](https://higgsfield.ai) ساخته شده.
+- آیکون اپ و تصاویر دسته‌بندی‌ها با [Higgsfield](https://higgsfield.ai) ساخته شده.
 
 </div>
