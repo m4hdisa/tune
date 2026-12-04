@@ -23,10 +23,11 @@
 
 | | پلتفرم | دریافت | توضیح |
 |---|---|---|---|
-| **ویندوز** | ویندوز ۱۰ و ۱۱، x64 | [**دانلود tune برای ویندوز**](https://github.com/m4hdisa/tune/releases/latest) | فایل `tune_x.y.z_x64-setup.exe`. بعد از نصب، خودش آپدیت می‌شه. |
+| **ویندوز** | ویندوز ۱۰ و ۱۱، x64 | [**دانلود tune برای ویندوز**](https://github.com/m4hdisa/tune/releases/latest) | فقط یه فایل، `tune-x.y.z-setup.exe`: بازش کن و Install رو بزن. دسترسی ادمین لازم نیست. بعد از نصب، خودش آپدیت می‌شه. |
 | **اندروید** | اندروید ۷ به بالا | [**دانلود tune برای اندروید**](https://github.com/m4hdisa/tune/releases/latest) | فایل `tune-x.y.z-android.apk`. اگه پرسید، اجازه‌ی نصب از این منبع رو بده. |
 | **وب** | هر مرورگر جدید | [**باز کردن tune**](https://m4hdisa.github.io/tune/) | از منوی مرورگر نصبش کن، یا روی آیفون: *Share ← Add to Home Screen*. |
-| مک و لینوکس | | [Releases](https://github.com/m4hdisa/tune/releases/latest) | `.dmg` (بار اول راست‌کلیک ← Open)، `.AppImage`، `.deb`، `.rpm` |
+
+<p align="center"><img src="docs/installer.jpg" width="560" alt="tune Setup"></p>
 
 برای آپدیت، نسخه‌ی جدید رو روی قبلی نصب کن؛ کتابخونه، پلی‌لیست‌ها و تنظیماتت می‌مونه. نسخه‌ی ویندوز خودش آپدیت می‌شه؛ روی اندروید، tune وقتی APK جدید بیاد خبرت می‌کنه.
 
@@ -110,7 +111,7 @@ npm run preview    # serves dist/ at http://127.0.0.1:4173, service worker on
 
 اپ‌ها: `npm run desktop:build` (Tauri، به Rust نیاز داره) و `npm run android:sync` (Capacitor؛ بعد پوشه‌ی `android/` رو با Android Studio بیلد کن).
 
-**ریلیز:** با push کردن یه تگ مثل `v0.2.0`، GitHub Actions نسخه‌های ویندوز، مک، لینوکس و اندروید رو می‌سازه و به یه ریلیز اضافه می‌کنه. هر push روی `main` هم وبسایت رو روی GitHub Pages منتشر می‌کنه.
+**ریلیز:** با push کردن یه تگ مثل `v0.2.0`، GitHub Actions نصب‌کننده‌ی ویندوز و APK اندروید رو می‌سازه و همراه `latest.json` (که اپ ویندوز ازش آپدیت می‌گیره) به یه ریلیز اضافه می‌کنه. نصب‌کننده‌ی اختصاصی ویندوز توی پوشه‌ی `installer/` هست. هر push روی `main` هم وبسایت رو روی GitHub Pages منتشر می‌کنه.
 
 جزئیات فنی بیشتر در [README انگلیسی](README.md#build-from-source).
 

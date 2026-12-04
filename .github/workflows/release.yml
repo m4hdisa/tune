@@ -1,14 +1,16 @@
 name: Release apps
 
-# Push a tag like v0.1.0 (or run manually) to build installable apps and attach them
-# to a GitHub Release: Android APK (Capacitor) + Windows / macOS / Linux (Tauri).
+# Push a tag like v0.2.0 (or run it by hand) to build the apps and attach them to a GitHub Release:
+#   tune-<version>-setup.exe   Windows: tune's own installer window, with the NSIS installer inside
+#   tune-<version>-android.apk Android (Capacitor)
+#   latest.json                what installed Windows apps read to update themselves
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.1.0)'
+        description: 'Release tag (e.g. v0.2.0)'
         required: true
 
 permissions:
@@ -28,13 +30,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "tune $TAG" --notes "Install files for tune $TAG.
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "tune $TAG" --notes "**Windows:** download \`tune-${TAG#v}-setup.exe\` and open it. Already have tune? It updates itself.
 
-          - **Android**: download the .apk and open it (allow installing from this source when asked).
-          - **Windows**: run the -setup.exe (or the .msi).
-          - **macOS**: open the .dmg and drag tune to Applications. The app is not notarised: the first time, right-click it and choose Open.
-          - **Linux**: the .AppImage (make it executable), .deb or .rpm.
-          - **iPhone**: open https://m4hdisa.github.io/tune/ in Safari, then Share > Add to Home Screen."
+          **Android:** download the .apk and open it (allow installing from this source when asked).
+
+          **Web / iPhone:** https://m4hdisa.github.io/tune/ (iPhone: Safari → Share → Add to Home Screen)."
 
   android:
     needs: create-release
@@ -72,19 +72,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" tune-*-android.apk --clobber
 
-  desktop:
+  windows:
     needs: create-release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            args: ''
-          - os: macos-latest
-            args: '--target universal-apple-darwin'
-          - os: ubuntu-22.04
-            args: ''
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -92,30 +85,39 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-      - name: Linux build dependencies
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          workspaces: |
+            src-tauri
+            installer
       - run: npm ci
-      - name: Set app version from the tag
-        shell: bash
-        run: node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
-      - uses: tauri-apps/tauri-action@v0
+      - name: Set the version from the tag
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      # 1. tune itself, as an NSIS installer (the updater signature is made for Setup below instead)
+      - name: Build tune
+        run: npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      # 2. tune Setup: our own installer window, with that NSIS installer inside
+      - name: Build tune Setup
+        run: |
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe installer/payload/tune-nsis.exe
+          cd installer
+          TUNE_VERSION="$VERSION" node ../node_modules/@tauri-apps/cli/tauri.js build --no-bundle
+          cp target/release/tune-setup.exe "$GITHUB_WORKSPACE/tune-${VERSION}-setup.exe"
+
+      # 3. sign Setup for the updater and say where it is
+      - name: Sign and write latest.json
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          # signs the update bundles; latest.json on the release points installed apps at them
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ env.TAG }}
-          releaseName: tune ${{ env.TAG }}
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
-          includeUpdaterJson: true
+        run: |
+          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "tune-${VERSION}-setup.exe"
+          node scripts/latest-json.mjs "tune-${VERSION}-setup.exe"
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "tune-${VERSION}-setup.exe" latest.json --clobber

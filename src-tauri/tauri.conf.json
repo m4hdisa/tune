@@ -29,7 +29,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "publisher": "m4hdisa",
     "category": "Music",
     "shortDescription": "Offline-first music player",

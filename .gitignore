@@ -21,3 +21,8 @@ src-tauri/gen/
 
 # local Claude Code settings
 .claude/
+
+# custom installer build output and payload
+installer/target/
+installer/gen/
+installer/payload/*.exe

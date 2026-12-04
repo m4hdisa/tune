@@ -1,0 +1,46 @@
+name: Windows build check
+
+# Builds tune and tune Setup the way a release does, without publishing anything, whenever the
+# desktop app or the installer changes. The setup is kept as a run artifact for a week.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'installer/**'
+      - 'src-tauri/**'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/windows-check.yml'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            installer
+      - run: npm ci
+      - name: Build tune
+        run: npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Build tune Setup
+        run: |
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe installer/payload/tune-nsis.exe
+          cd installer
+          TUNE_VERSION="check" node ../node_modules/@tauri-apps/cli/tauri.js build --no-bundle
+          ls -la target/release/tune-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tune-setup
+          path: installer/target/release/tune-setup.exe
+          retention-days: 7

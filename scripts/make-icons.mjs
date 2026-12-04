@@ -88,3 +88,12 @@ if (existsSync(res)) {
   }
   console.log(`Android icons written; ${splashes} splash screens replaced`);
 }
+
+/* ── the custom Windows installer (installer/): its window icon and the picture in its window ── */
+const setup = root + 'installer/';
+if (existsSync(setup)) {
+  mkdirSync(setup + 'icons', { recursive: true });
+  for (const f of ['icon.ico', '32x32.png', '128x128.png']) writeFileSync(setup + 'icons/' + f, readFileSync(root + 'src-tauri/icons/' + f));
+  writeFileSync(setup + 'ui/icon.png', render(256, 256, { shape: 'rounded' }));
+  console.log('installer icons written');
+}
