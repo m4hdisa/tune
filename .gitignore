@@ -18,3 +18,6 @@ signing/
 src-tauri/target/
 src-tauri/gen/
 
+
+# local Claude Code settings
+.claude/

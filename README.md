@@ -1,92 +1,125 @@
+<div align="center">
+
+<img src="public/icons/icon-192.png" width="96" alt="tune">
+
 # tune
 
-Offline-first music player as a PWA: one codebase for the web, Android and iOS.
+**A music player that learns what you like: YouTube's whole catalogue, mixes made from your own listening, synced lyrics and offline playback. No account, nothing leaves your device.**
 
-**Open / install:** https://m4hdisa.github.io/tune/
-(Android Chrome: menu → Install app · iPhone Safari: Share → Add to Home Screen · Desktop Chrome/Edge: install icon in the address bar)
+[![Windows](https://img.shields.io/github/v/release/m4hdisa/tune?label=Windows&color=2563eb)](https://github.com/m4hdisa/tune/releases/latest)
+[![Android](https://img.shields.io/github/v/release/m4hdisa/tune?label=Android&logo=android&color=16a34a)](https://github.com/m4hdisa/tune/releases/latest)
+[![Web](https://img.shields.io/badge/Web-open%20in%20browser-e0245e)](https://m4hdisa.github.io/tune/)
+[![Downloads](https://img.shields.io/github/downloads/m4hdisa/tune/total?label=downloads&color=64748b)](https://github.com/m4hdisa/tune/releases)
 
-Every push to `main` is built and deployed to GitHub Pages by `.github/workflows/deploy.yml`.
+**English** · [فارسی](README.fa.md)
 
-- Turntable (vinyl) and classic players, 20 accent colours, light/dark
-- Synced lyrics from [LRCLIB](https://lrclib.net), cached for offline use
-- 10-band equalizer with presets and your own presets
-- Queue, shuffle, repeat, autoplay, sleep timer, lock-screen / notification controls (Media Session)
-- Playlist import from Spotify, YouTube and CSV/text files (Exportify, TuneMyMusic, …), with fuzzy matching (ISRC → title + artist + duration)
-- Songs that no source has yet stay in the playlist as "missing" and are linked automatically once a source has them
-- **Offline playback**: files added from the device and downloaded songs play with no network
+</div>
 
-## Run
+![tune on the desktop](docs/desktop.jpg)
+
+## Download
+
+| | Platform | Get it | Notes |
+|---|---|---|---|
+| **Windows** | Windows 10 / 11, x64 | [**Download tune for Windows**](https://github.com/m4hdisa/tune/releases/latest) | `tune_x.y.z_x64-setup.exe`. Updates itself after that. |
+| **Android** | Android 7+ | [**Download tune for Android**](https://github.com/m4hdisa/tune/releases/latest) | `tune-x.y.z-android.apk`. Allow installing from this source when asked. |
+| **Web** | Any modern browser | [**Open tune**](https://m4hdisa.github.io/tune/) | Install it from the browser menu, or *Share → Add to Home Screen* on iPhone. |
+| macOS / Linux | | [Releases](https://github.com/m4hdisa/tune/releases/latest) | `.dmg` (not notarised: right-click → Open the first time), `.AppImage`, `.deb`, `.rpm` |
+
+Install over an older version to update: your library, playlists and settings are kept. The Windows app installs new versions by itself; on Android, tune tells you when a new APK is out.
+
+## At a glance
+
+> [!TIP]
+> **It follows what you play.** Start listening to a new artist and Home and Remix change with you: new shelves, a **Right Now** mix, and an Up Next queue that keeps going with similar songs.
+
+| Home | Remix | Browse | Artist |
+|---|---|---|---|
+| ![Home](docs/home.jpg) | ![Remix](docs/remix.jpg) | ![Browse](docs/browse.jpg) | ![Artist](docs/artist.jpg) |
+
+- **YouTube's music, no ads:** search songs, albums and artists; artist pages with top songs, albums, videos, playlists and uploads, and search inside them.
+- **Made for you, on your device:** *For You* shelves, mixes and playlists come from your plays, likes and searches. Nothing is sent anywhere.
+- **Follow artists:** they sit in the sidebar and on Home, one tap away.
+- **Bring your playlists:** paste a YouTube playlist (or a `watch_videos` link), or import from Spotify and CSV / text files.
+- **Synced lyrics** that scroll with the song, over moving colours from the cover.
+- **Offline:** download songs, or add your own files; they play with no network.
+- **Persian first-class:** Persian and Finglish searches find each other, right-to-left titles look right.
+
+---
+
+## Features
+
+<details open>
+<summary><b>Listening</b></summary>
+
+- **Up Next that doesn't stop:** after a song you searched for, tune keeps going with similar songs and artists, like a radio.
+- **Queue, shuffle, repeat, sleep timer**, and lock-screen / notification controls.
+- **Two players:** a turntable with a spinning record, or a classic full-cover view.
+- **10-band equalizer** with presets and your own. It works on your own files and downloaded songs: browsers don't let apps change the sound of a YouTube stream.
+
+</details>
+
+<details open>
+<summary><b>Home and Remix</b></summary>
+
+- **Home:** your top songs and artists, how long you listened, *Because you listen to …* shelves, new artists you might like.
+- **Remix:** mixes built from your taste: **Right Now**, **Your Mix**, **Discovery** (artists new to you), one per favourite artist, your genre, and your favourites. Each mix stays the same through the day unless what you listen to changes.
+- **Two kinds of taste:** what you've played in the last few days counts the most, so a new artist shows up right away; your long-term favourites keep it balanced.
+
+</details>
+
+<details>
+<summary><b>Library and import</b></summary>
+
+- Songs, liked songs, downloads, playlists and artists, all stored on your device.
+- **Import** from YouTube (playlist links and `watch_videos` links), Spotify and CSV / text exports (Exportify, TuneMyMusic, …), with fuzzy matching on title, artist, duration and ISRC.
+- Songs no source has yet stay in the playlist as *missing* and fill in by themselves once a source has them.
+
+</details>
+
+<details>
+<summary><b>Look and feel</b></summary>
+
+- **Liquid Glass** tab bar and player: on Windows (the app, Chrome and Edge) the glass bends the light behind it; phones and other browsers get a lighter glass that stays smooth.
+- Dark, light or automatic; 20 accent colours; an optional glow from the playing song's cover.
+
+</details>
+
+## Privacy
+
+tune has no server and no account. Your library, history and taste stay in the app's storage on your device. The app talks only to the music sources you turn on (YouTube, Audius, Internet Archive, Jamendo), to [LRCLIB](https://lrclib.net) for lyrics and to GitHub to look for updates.
+
+---
+
+## Build from source
+
+Requires Node.js 22+.
 
 ```bash
 npm install
-npm run dev        # http://127.0.0.1:5173 (no service worker in dev)
+npm run dev        # http://127.0.0.1:5173
 npm run build      # production build in dist/
-npm run preview    # serves dist/ at http://127.0.0.1:4173 (service worker on)
+npm run preview    # serves dist/ at http://127.0.0.1:4173, service worker on
 ```
 
-Host `dist/` on any static HTTPS host (Netlify, Cloudflare Pages, your VPS with nginx, …).
-A PWA needs HTTPS (or 127.0.0.1) for the service worker, offline storage and Spotify login.
+Apps: `npm run desktop:build` (Tauri, needs Rust) and `npm run android:sync` (Capacitor, then build `android/` in Android Studio).
 
-Install it: Android Chrome → menu → *Install app*; iOS Safari → Share → *Add to Home Screen*.
+**Releases:** pushing a tag such as `v0.2.0` makes GitHub Actions build Windows, macOS, Linux and Android and attach them to a release (`.github/workflows/release.yml`). Every push to `main` deploys the website to GitHub Pages (`.github/workflows/deploy.yml`).
 
-## Music sources
+<details>
+<summary><b>How it's put together</b></summary>
 
-All audio comes through a **source adapter** (`src/sources/`). The rest of the app only uses this interface:
+- **One codebase:** a React + TypeScript PWA. Windows / macOS / Linux wrap it with [Tauri](https://tauri.app) (`src-tauri/`), Android with [Capacitor](https://capacitorjs.com) (`android/`).
+- **Music sources** (`src/sources/`) all share one interface (`search`, `match`, `getStreamUrl`, optional `getDownloadUrl`, `browse`, `related`): YouTube, Audius, Internet Archive, Jamendo, files on the device, and a remote JSON catalog. `template.ts` is a skeleton for your own.
+- **Offline:** `src/sw.js` precaches the app; audio and artwork live in the Cache API and are served with HTTP Range (206) responses, which iOS needs to play and seek. Library, playlists, history and lyrics are in IndexedDB.
+- **Taste** (`src/lib/taste.ts`, `tasteStore.ts`): plays, likes and searches become a long-term and a right-now picture; Home (`ui/pages/Browse.tsx`) and Remix (`lib/mixes.ts`) rebuild from it.
+- **Android signing** reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` from repository secrets; desktop updates are signed with `TAURI_SIGNING_PRIVATE_KEY`. Keep private backups: Android only accepts updates signed with the same key.
 
-| Method | Purpose |
-|---|---|
-| `search(query)` | free-text search |
-| `match(meta)` | find a song from imported metadata (title / artist / duration / ISRC) |
-| `getStreamUrl(track)` | URL the `<audio>` element plays |
-| `getDownloadUrl?(track)` | optional, file to save for offline |
+</details>
 
-Built in (all free):
+## Credits
 
-- **On this device** (`local.ts`): files the user adds. Copied into on-device storage, always offline.
-- **Audius** (`audius.ts`): open music platform, independent artists. No key. Search, trending, offline download.
-- **Internet Archive** (`archive.ts`): public-domain music, netlabels, live concerts. No key. Offline download.
-- **Internet radio** (`radio.ts`): thousands of stations via radio-browser.info. No key. Live only (HTTPS streams).
-- **Jamendo** (`jamendo.ts`): Creative Commons music. Needs a free Client ID (Settings → Music sources → Add source).
-- **Remote catalog** (`catalog.ts`): a JSON file listing songs on your own server (format documented in the file). `public/demo/` is a generated example (`npm run demo`), disabled by default.
-- **Template** (`template.ts`): skeleton for your own backend. Copy, implement, register in `registry.ts`.
-
-Sources with `browse()` fill the **Discover** shelves on Home.
-
-Remote sources must send CORS headers (`Access-Control-Allow-Origin`) so songs can be downloaded for offline use and routed through the equalizer.
-
-## How offline works
-
-- `src/sw.js` (built by a small plugin in `vite.config.ts`) precaches the whole app shell.
-- Audio and artwork are stored in the Cache API under `<app>/__media__/…`. The service worker serves them with
-  **HTTP Range / 206 responses**, which iOS Safari requires to play and seek audio coming from a service worker.
-- Library, playlists, history and lyrics live in IndexedDB.
-- Settings → Storage → *Protect downloads* calls `navigator.storage.persist()` so the browser does not evict music.
-
-## Platform notes
-
-- **iOS**: install to the Home Screen for reliable storage. Background playback works but is less robust than native; the
-  equalizer (Web Audio) can pause music in the background, so it is off by default.
-- **Android home-screen widgets** are not possible for a PWA. They need a native wrapper (e.g. Capacitor) later.
-- **Spotify import**: create an app at developer.spotify.com, add the Redirect URI shown in Settings (Spotify accepts
-  `https://…` or `http://127.0.0.1:…`, not `localhost`), and paste the Client ID in Settings.
-- **YouTube import**: YouTube Data API v3 key in Settings (metadata only).
-
-## Installable apps (no hosting needed)
-
-Push a version tag and GitHub Actions builds the apps and attaches them to a **GitHub Release**:
-
-```bash
-git tag v0.2.0 && git push origin v0.2.0
-```
-
-| Platform | Built with | File |
-|---|---|---|
-| Android | Capacitor (`android/`) | `tune-<version>-android.apk`, signed with the release key |
-| Windows | Tauri (`src-tauri/`) | `tune_<version>_x64-setup.exe`, `.msi` |
-| macOS | Tauri | `tune_<version>_universal.dmg` (not notarised: right-click → Open the first time) |
-| Linux | Tauri | `.AppImage`, `.deb`, `.rpm` |
-| iPhone | PWA | open the website in Safari → Share → Add to Home Screen |
-
-The Android app uses a native media session (foreground service) so music keeps playing with the screen off.
-Android release signing reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
-from repository secrets. Keep a private backup of the key: Android only accepts updates signed with the same key.
+- Lyrics from [LRCLIB](https://lrclib.net).
+- Music from [YouTube](https://www.youtube.com), [Audius](https://audius.co), the [Internet Archive](https://archive.org) and [Jamendo](https://www.jamendo.com). tune is not affiliated with any of them.
+- Icons from [Phosphor](https://phosphoricons.com); fonts Geist, Vazirmatn and Noto Sans.
+- Browse category artwork made with [Higgsfield](https://higgsfield.ai).
