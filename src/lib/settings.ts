@@ -8,15 +8,16 @@ export const ACCENTS = [
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 11;
+const SETTINGS_VERSION = 12;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   // first in the list = first in search results (rank.ts reads this order)
   { id: 'youtube', kind: 'youtube', name: 'YouTube', enabled: true, options: {} },
-  // the rest are off until switched on: YouTube alone gives the popular catalogue.
+  // SoundCloud is on too (Persian rap and independent music, and YouTube's fallback); the rest are off
+  // until switched on.
   // Songs already in the library keep playing from any of them either way.
   // second place: when YouTube will not play a song, the player looks for it here (player.ts)
-  { id: 'soundcloud', kind: 'soundcloud', name: 'SoundCloud', enabled: false, options: {} },
+  { id: 'soundcloud', kind: 'soundcloud', name: 'SoundCloud', enabled: true, options: {} },
   { id: 'local', kind: 'local', name: 'On this device', enabled: false, options: {} },
   { id: 'audius', kind: 'audius', name: 'Audius', enabled: false, options: {} },
   { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: false, options: {} },
@@ -96,10 +97,14 @@ export async function loadSettings() {
   // v10: internet radio stations are gone (the Radio tab is made of mixes now)
   merged = { ...merged, sources: merged.sources.filter((s) => s.kind !== 'radio') };
   if ((saved.version ?? 1) < 11 && !merged.sources.some((x) => x.kind === 'soundcloud')) {
-    // v11: SoundCloud, off until switched on, right after the first YouTube source
+    // v11: SoundCloud, right after the first YouTube source
     const sc = DEFAULT_SOURCES.find((x) => x.id === 'soundcloud')!;
     const at = merged.sources.findIndex((x) => x.kind === 'youtube') + 1;
     merged = { ...merged, sources: [...merged.sources.slice(0, at), sc, ...merged.sources.slice(at)] };
+  }
+  if ((saved.version ?? 1) < 12) {
+    // v12: SoundCloud on by default (it was added switched off in v11)
+    merged = { ...merged, sources: merged.sources.map((x) => (x.kind === 'soundcloud' ? { ...x, enabled: true } : x)) };
   }
   // the steps after the first set() above change `merged` too: hand the app the final version
   settingsStore.set(merged);
