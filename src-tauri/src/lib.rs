@@ -43,11 +43,40 @@ fn network_set(app: tauri::AppHandle, mode: net::Mode) -> Result<(), String> {
   std::fs::write(path, body).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+struct TextReply {
+  status: u16,
+  body: String,
+}
+
+/// Hosts the page may fetch through `http_get` (they send no CORS headers, so the page cannot).
+const HTTP_GET_HOSTS: &[&str] = &["soundcloud.com", "sndcdn.com", "soundcloud.cloud"];
+
+/// A GET for the SoundCloud source (src/sources/nativeGet.ts): https and SoundCloud hosts only.
+#[tauri::command]
+async fn http_get(url: String) -> Result<TextReply, String> {
+  let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+  let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+  let allowed = HTTP_GET_HOSTS.iter().any(|s| host == *s || host.ends_with(&format!(".{s}")));
+  if parsed.scheme() != "https" || !allowed {
+    return Err(format!("{host} is not allowed"));
+  }
+  let res = net::http_client()
+    .get(parsed)
+    .header("accept-language", "en")
+    .send()
+    .await
+    .map_err(|e| e.to_string())?;
+  let status = res.status().as_u16();
+  let body = res.text().await.map_err(|e| e.to_string())?;
+  Ok(TextReply { status, body })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_process::init())
-    .invoke_handler(tauri::generate_handler![network_status, network_set])
+    .invoke_handler(tauri::generate_handler![network_status, network_set, http_get])
     .setup(|app| {
       // updates from GitHub Releases (signed; public key in tauri.conf.json)
       #[cfg(desktop)]

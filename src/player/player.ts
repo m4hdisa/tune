@@ -210,7 +210,28 @@ class Player {
     if (!navigator.onLine) throw new Error('You are offline and this song is not downloaded');
     const source = getSource(stored.sourceId);
     if (!source) throw new Error('The source of this song is disabled or removed');
-    return source.getStreamUrl(stored);
+    try {
+      return await source.getStreamUrl(stored);
+    } catch (err) {
+      // YouTube refused (its bot check on VPN addresses, a region block): the same song from SoundCloud,
+      // when that source is switched on
+      const alt = source.kind === 'youtube' ? await this.fromSoundCloud(stored) : null;
+      if (alt) return alt;
+      throw err;
+    }
+  }
+
+  private async fromSoundCloud(track: Track): Promise<string | null> {
+    for (const s of getSources()) {
+      if (s.kind !== 'soundcloud') continue;
+      try {
+        const m = await s.match({ title: track.title, artist: track.artist, duration: track.duration, isrc: track.isrc });
+        if (m) return await s.getStreamUrl(m);
+      } catch {
+        /* not there either */
+      }
+    }
+    return null;
   }
 
   /** Plays through `el` from now on; the other element is stopped and emptied. */

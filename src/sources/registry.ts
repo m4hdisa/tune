@@ -5,6 +5,7 @@ import { audiusSourceKind } from './audius';
 import { catalogSourceKind } from './catalog';
 import { jamendoSourceKind } from './jamendo';
 import { localSourceKind } from './local';
+import { soundcloudSourceKind } from './soundcloud';
 import type { MusicSource, SourceKindInfo } from './types';
 import { youtubeSourceKind } from './youtube';
 // import { templateSourceKind } from './template';
@@ -15,6 +16,7 @@ import { youtubeSourceKind } from './youtube';
  */
 export const SOURCE_KINDS: SourceKindInfo[] = [
   youtubeSourceKind,
+  soundcloudSourceKind,
   localSourceKind,
   audiusSourceKind,
   archiveSourceKind,

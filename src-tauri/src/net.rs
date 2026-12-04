@@ -60,7 +60,27 @@ const YOUTUBE: &[&str] = &[
   "youtube-nocookie.com",
   "googleusercontent.com",
   "youtubei.googleapis.com",
+  // SoundCloud is filtered the same way: site, API, artwork / scripts, audio
+  "soundcloud.com",
+  "sndcdn.com",
+  "soundcloud.cloud",
 ];
+
+/// A client for `http_get` (lib.rs): through this proxy when it runs, so SoundCloud gets the same treatment.
+pub fn http_client() -> &'static reqwest::Client {
+  static C: OnceLock<reqwest::Client> = OnceLock::new();
+  C.get_or_init(|| {
+    let port = current_status().port;
+    let mut b = reqwest::Client::builder()
+      .timeout(Duration::from_secs(25))
+      .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+    b = match port.and_then(|p| reqwest::Proxy::https(format!("http://127.0.0.1:{p}")).ok()) {
+      Some(proxy) => b.proxy(proxy),
+      None => b.no_proxy(),
+    };
+    b.build().unwrap_or_else(|_| reqwest::Client::new())
+  })
+}
 
 /// The suffix a host matched (googlevideo hosts all differ; they share one verdict), if any.
 fn youtube_key(host: &str) -> Option<&'static str> {
