@@ -7,6 +7,21 @@
 import type { CSSProperties } from 'react';
 import {
   ArrowClockwise,
+  Barbell,
+  Broadcast,
+  ChatCenteredText,
+  Coffee,
+  DotsThreeCircle,
+  FastForward,
+  Guitar,
+  Headphones,
+  Lightning,
+  Microphone,
+  PianoKeys,
+  Rewind,
+  Sparkle,
+  Stack,
+  VinylRecord,
   ArrowDown,
   ArrowUp,
   BookmarkSimple,
@@ -49,7 +64,10 @@ import {
   Moon,
   Trash,
   TrayArrowDown,
+  Palette,
   User,
+  UserCheck,
+  UserPlus,
   Waveform,
   X,
   Radio,
@@ -67,8 +85,11 @@ function make(Glyph: PhosphorIcon, weight: IconWeight = 'regular') {
 
 export const IconPlay = make(Play, 'fill');
 export const IconPause = make(Pause, 'fill');
-export const IconNext = make(SkipForward, 'fill');
-export const IconPrev = make(SkipBack, 'fill');
+/* transport: Apple's forward.fill / backward.fill double triangles */
+export const IconNext = make(FastForward, 'fill');
+export const IconPrev = make(Rewind, 'fill');
+export const IconSkipNext = make(SkipForward, 'fill');
+export const IconSkipPrev = make(SkipBack, 'fill');
 export const IconShuffle = make(Shuffle, 'bold');
 export const IconRepeat = make(Repeat, 'bold');
 export const IconHeart = make(Heart);
@@ -113,6 +134,9 @@ export const IconImportBold = make(TrayArrowDown, 'fill');
 export const IconSettingBold = make(GearSix, 'fill');
 export const IconEqBold = make(Equalizer, 'fill');
 export const IconUserBold = make(User, 'fill');
+export const IconFollow = make(UserPlus, 'bold');
+export const IconPalette = make(Palette, 'fill');
+export const IconFollowing = make(UserCheck, 'fill');
 export const IconBookmark = make(BookmarkSimple);
 export const IconBookmarkFill = make(BookmarkSimple, 'fill');
 export const IconSound = make(Waveform);
@@ -124,3 +148,28 @@ export const IconDownloadBold = make(DownloadSimple, 'bold');
 export const IconCloudSlash = make(CloudSlash, 'fill');
 export const IconRadio = make(Radio);
 export const IconRadioBold = make(Radio, 'fill');
+
+/* Apple Music style tabs and actions */
+export const IconHomeTab = make(House, 'fill');
+export const IconRadioTab = make(Broadcast, 'bold');
+export const IconLibraryTab = make(Stack, 'fill');
+export const IconSearchTab = make(MagnifyingGlass, 'bold');
+export const IconLyricsBubble = make(ChatCenteredText, 'fill');
+export const IconMoreCircle = make(DotsThreeCircle, 'fill');
+export const IconChevronRightBold = make(CaretRight, 'bold');
+export const IconChevronLeftBold = make(CaretLeft, 'bold');
+export const IconChevronDownBold = make(CaretDown, 'bold');
+export const IconPlaylist = make(ListBullets, 'bold');
+export const IconPlusBold = make(Plus, 'bold');
+
+/* Search categories */
+export const IconGuitar = make(Guitar, 'fill');
+export const IconHeadphones = make(Headphones, 'fill');
+export const IconMicrophone = make(Microphone, 'fill');
+export const IconPiano = make(PianoKeys, 'fill');
+export const IconLightning = make(Lightning, 'fill');
+export const IconCoffee = make(Coffee, 'fill');
+export const IconBarbell = make(Barbell, 'fill');
+export const IconVinyl = make(VinylRecord, 'fill');
+export const IconSparkle = make(Sparkle, 'fill');
+export const IconNotes = make(MusicNotes, 'fill');

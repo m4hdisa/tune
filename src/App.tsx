@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { followName, useFollows } from './lib/follows';
 import { createPlaylist, isMissing, libraryStore } from './lib/library';
 import { settingsStore, updateSettings } from './lib/settings';
 import { useStore } from './lib/store';
@@ -6,22 +7,21 @@ import { playerStore } from './player/player';
 import { SheetHost, Toasts } from './ui/components';
 import { useDisplayArtwork, useMediaQuery } from './ui/hooks';
 import {
+  IconChevronRight,
   IconCloudSlash,
   IconDownloadBold,
   IconEqBold,
   IconHeartFill,
-  IconHome,
-  IconHomeBold,
+  IconHomeTab,
   IconImportBold,
-  IconLibrary,
+  IconLibraryTab,
   IconMoonFill,
   IconNote,
   IconPlus,
-  IconRadio,
-  IconRadioBold,
+  IconRadioTab,
   IconSearch,
+  IconSearchTab,
   IconSettingBold,
-  IconSettings,
   IconSun,
 } from './ui/icons';
 import { MiniPlayer, NowPlaying } from './ui/NowPlaying';
@@ -32,40 +32,43 @@ import { MissingPage, PlaylistPage } from './ui/pages/Playlist';
 import { EqualizerPage, SettingsPage } from './ui/pages/Settings';
 import { YoutubeChannelPage, YoutubePlaylistPage } from './ui/pages/Youtube';
 import { match, navigate, useRoute } from './ui/router';
+import { LiquidSurface } from './ui/LiquidSurface';
 
 function Page({ route }: { route: string }) {
   let m: Record<string, string> | null;
   if (route === '/' || route === '') return <HomePage />;
   if (route === '/search') return <SearchPage />;
-  if (route === '/library') return <LibraryPage tab="songs" />;
+  if (route === '/library') return <LibraryPage tab="home" />;
   if ((m = match('/library/:tab', route))) {
-    const tab = m.tab as 'liked' | 'offline' | 'playlists';
-    return <LibraryPage tab={['liked', 'offline', 'playlists'].includes(tab) ? tab : 'songs'} />;
+    const tab = m.tab as 'songs' | 'liked' | 'offline' | 'playlists' | 'artists' | 'following';
+    return <LibraryPage tab={['songs', 'liked', 'offline', 'playlists', 'artists', 'following'].includes(tab) ? tab : 'home'} />;
   }
   if ((m = match('/playlist/:id', route))) return <PlaylistPage id={m.id} />;
   if ((m = match('/yt/playlist/:id', route))) return <YoutubePlaylistPage id={m.id} />;
   if ((m = match('/yt/channel/:id', route))) return <YoutubeChannelPage id={m.id} />;
   if (route.startsWith('/import')) return <ImportPage />;
-  if (route === '/radio') return <RadioPage />;
+  if (route === '/remix' || route === '/radio') return <RadioPage />;
   if (route === '/missing') return <MissingPage />;
   if (route === '/settings/eq') return <EqualizerPage />;
   if (route === '/settings') return <SettingsPage />;
   return <HomePage />;
 }
 
-/** Mobile tab bar */
+/** Phone tab bar (iOS 26 Music): three tabs in one glass capsule, Search in its own circle. */
 const NAV = [
-  { path: '/', label: 'Home', icon: IconHome },
-  { path: '/search', label: 'Search', icon: IconSearch },
-  { path: '/library', label: 'Library', icon: IconLibrary },
-  { path: '/radio', label: 'Radio', icon: IconRadio },
-  { path: '/settings', label: 'Settings', icon: IconSettings },
+  { path: '/', label: 'Home', icon: IconHomeTab },
+  { path: '/remix', label: 'Remix', icon: IconRadioTab },
+  { path: '/library', label: 'Library', icon: IconLibraryTab },
 ];
 
 const isActive = (path: string, route: string) =>
-  path === '/' ? route === '/' : path === '/settings' ? route === '/settings' : route.startsWith(path);
+  path === '/'
+    ? route === '/' || route === ''
+    : path === '/library'
+      ? route.startsWith('/library') || route.startsWith('/playlist') || route === '/missing' || route.startsWith('/import')
+      : route.startsWith(path);
 
-/* ───────────────────────── sidebar (floating frosted glass) ───────────────────────── */
+/* ───────────────────────── sidebar (Apple Music: glass panel, red glyphs) ───────────────────────── */
 
 /** The Figma wordmark used as a mask, so it takes the text colour in light and dark mode. */
 const LOGO_URL = `url("${import.meta.env.BASE_URL}brand/tune-logo.svg")`;
@@ -103,6 +106,53 @@ function SideLink({
   );
 }
 
+/** A followed artist's round photo, or their initial while there is none. */
+function SideAvatar({ name, thumb }: { name: string; thumb?: string }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span className="side-avatar" aria-hidden>
+      {thumb && !broken ? <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <span>{[...name.trim()][0]?.toUpperCase() ?? '♪'}</span>}
+    </span>
+  );
+}
+
+const SIDE_ARTISTS = 4;
+
+/** The artists they follow, newest first: a quick way back to each one's page. */
+function SideArtists({ route }: { route: string }) {
+  const follows = useFollows();
+  if (!follows.length) return null;
+  const shown = follows.slice(0, SIDE_ARTISTS);
+  return (
+    <>
+      <div className="side-heading">
+        <span>Artists</span>
+      </div>
+      <nav className="side-group" aria-label="Artists you follow">
+        {shown.map((f) => {
+          const name = followName(f.name);
+          return (
+            <SideLink
+              key={f.id}
+              active={route === `/yt/channel/${f.id}`}
+              icon={<SideAvatar name={name} thumb={f.thumb} />}
+              label={name}
+              onClick={() => navigate(`/yt/channel/${f.id}`)}
+            />
+          );
+        })}
+        <button
+          className={`side-all ${route === '/library/following' ? 'active' : ''}`}
+          onClick={() => navigate('/library/following')}
+        >
+          {follows.length > SIDE_ARTISTS ? `See all ${follows.length} artists` : 'Artists you follow'}
+          <IconChevronRight size={13} />
+        </button>
+      </nav>
+    </>
+  );
+}
+
 function Sidebar({ route }: { route: string }) {
   const radioLive = useStore(playerStore, (s) => !!s.queue[s.index]?.extra?.live && s.playing);
   const { tracks, playlists } = useStore(libraryStore);
@@ -135,29 +185,37 @@ function Sidebar({ route }: { route: string }) {
       </div>
 
       <button className={`side-search ${route === '/search' ? 'active' : ''}`} title="Search (press /)" onClick={() => navigate('/search')}>
-        <IconSearch size={16} />
+        <IconSearch size={15} />
         <span className="side-text">Search</span>
         <kbd>/</kbd>
       </button>
 
       <div className="side-scroll">
         <nav className="side-group" aria-label="Browse">
-          <SideLink active={route === '/'} icon={<IconHomeBold size={18} />} label="Discover" onClick={() => navigate('/')} />
+          <SideLink active={route === '/' || route === ''} icon={<IconHomeTab size={18} />} label="Home" onClick={() => navigate('/')} />
           <SideLink
-            active={route === '/radio'}
-            icon={<IconRadioBold size={18} />}
-            label="Radio"
+            active={route === '/remix' || route === '/radio'}
+            icon={<IconRadioTab size={18} />}
+            label="Remix"
             live={radioLive}
-            onClick={() => navigate('/radio')}
+            onClick={() => navigate('/remix')}
           />
           <SideLink active={route.startsWith('/import')} icon={<IconImportBold size={18} />} label="Import" onClick={() => navigate('/import')} />
         </nav>
+
+        <SideArtists route={route} />
 
         <div className="side-heading">
           <span>Library</span>
         </div>
         <nav className="side-group" aria-label="Library">
-          <SideLink active={route === '/library'} icon={<IconNote size={18} />} label="Songs" count={counts.songs} onClick={() => navigate('/library')} />
+          <SideLink
+            active={route === '/library' || route === '/library/songs'}
+            icon={<IconNote size={18} />}
+            label="Songs"
+            count={counts.songs}
+            onClick={() => navigate('/library/songs')}
+          />
           <SideLink active={route === '/library/liked'} icon={<IconHeartFill size={18} />} label="Liked" count={counts.liked} onClick={() => navigate('/library/liked')} />
           <SideLink
             active={route === '/library/offline'}
@@ -275,14 +333,31 @@ export function App() {
       </main>
       <div className="bottom-dock">
         <MiniPlayer />
-        <nav className="tabbar">
-          {NAV.map(({ path, label, icon: Icon }) => (
-            <button key={path} className={isActive(path, route) ? 'active' : ''} onClick={() => navigate(path)}>
-              <Icon size={24} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
+        <div className="tabbar-row">
+          <LiquidSurface radius={999} className="lg-tabbar">
+          <nav className="tabbar" aria-label="Tabs">
+            {NAV.map(({ path, label, icon: Icon }) => {
+              const active = isActive(path, route);
+              return (
+                <button key={path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => navigate(path)}>
+                  <Icon size={22} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          </LiquidSurface>
+          <LiquidSurface radius={999} className="lg-search">
+          <button
+            className={`tab-search ${route === '/search' ? 'active' : ''}`}
+            aria-label="Search"
+            aria-current={route === '/search' ? 'page' : undefined}
+            onClick={() => navigate('/search')}
+          >
+            <IconSearchTab size={22} />
+          </button>
+          </LiquidSurface>
+        </div>
       </div>
       <NowPlaying />
       <SheetHost />

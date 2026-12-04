@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { LYRICS_BACKGROUNDS } from '../LyricsBackdrop';
+import type { LyricsBackground } from '../../lib/types';
 import { spotifyConnected, spotifyLogout, spotifyRedirectUri } from '../../import/spotify';
 import { uid } from '../../lib/db';
 import { libraryStore, rematchMissing, removeDownload } from '../../lib/library';
@@ -282,6 +284,23 @@ export function SettingsPage() {
             ]}
           />
         </Row>
+        <Row label="Glass" hint="Liquid Glass bends the light behind the tab bar and player (Chrome, Android, Windows app).">
+          <Segmented<'classic' | 'liquid'>
+            value={s.glassStyle ?? 'classic'}
+            onChange={(v) => updateSettings({ glassStyle: v })}
+            options={[
+              { value: 'classic', label: 'Classic' },
+              { value: 'liquid', label: 'Liquid Glass' },
+            ]}
+          />
+        </Row>
+        <Row label="Lyrics background" hint="Moving colours taken from the song's cover, or the blurred cover itself.">
+          <Segmented<LyricsBackground>
+            value={s.lyricsBackground ?? 'fluid'}
+            onChange={(v) => updateSettings({ lyricsBackground: v })}
+            options={LYRICS_BACKGROUNDS}
+          />
+        </Row>
         <Row label="Player style">
           <Segmented<PlayerStyle>
             value={s.playerStyle}
@@ -407,6 +426,10 @@ export function EqualizerPage() {
           On iPhone/iPad the equalizer can stop music when the app is in the background. Leave it off if you listen with the screen locked.
         </div>
       )}
+      <p className="eq-note">
+        Works on your own files and downloaded songs. YouTube streams don't let the browser process their sound, so
+        they play as they are: download a song to hear it with the EQ.
+      </p>
       <div className={`eq-panel ${s.eqEnabled ? '' : 'disabled'}`}>
         <EqCurve gains={s.eqGains} />
         <div className="eq-sliders">

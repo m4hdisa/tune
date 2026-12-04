@@ -1,13 +1,16 @@
 import { db } from './db';
 import { normalize } from './match';
 import { expandQuery, hasPersian } from './persian';
+import { settingsStore } from './settings';
+import { fetchYtLyrics } from '../sources/youtube';
 import type { LyricLine, Lyrics, Track } from './types';
 
 /**
  * Lyrics, in order of preference:
  *  1. Lyrics the user added by hand (stored on the device, never overwritten)
  *  2. LRCLIB (https://lrclib.net) — free, open, time-synced lyrics
- *  3. lyrics.ovh — free plain-text lyrics
+ *  3. YouTube Music's Lyrics tab — plain text, but it has most songs (Persian too)
+ *  4. lyrics.ovh — free plain-text lyrics
  * Several spellings of the title/artist are tried (remix/feat. stripped,
  * "Artist - Title" titles split). Results — including "not found" — are cached
  * in IndexedDB so lyrics also work offline.
@@ -16,7 +19,7 @@ import type { LyricLine, Lyrics, Track } from './types';
 const LRCLIB = 'https://lrclib.net/api';
 const OVH = 'https://api.lyrics.ovh/v1';
 const NOT_FOUND_RETRY_MS = 3 * 24 * 3600 * 1000;
-const CACHE_VERSION = 3; // bump when the search logic improves, so old "not found" entries are retried
+const CACHE_VERSION = 4; // bump when the search logic improves, so old "not found" entries are retried
 
 interface LrclibRecord {
   trackName: string;
@@ -59,6 +62,9 @@ const STRIP = [
   /\s*[([][^)\]]*(?:remix|edit|mix|version|remaster(?:ed)?|live|feat\.?|ft\.?|prod\.?|official|lyrics?|audio|video|explicit|clean)[^)\]]*[)\]]/gi,
   /\s+[-–]\s+(?:[^-–]*\s)?(?:remix|edit|mix|version|remaster(?:ed)?|live)\b.*$/gi,
   /\s+(?:feat\.?|ft\.?|featuring)\s.+$/gi,
+  // upload labels: "(Directed by @AkioXo)", "(Mood Clip by …)", "[Visualizer]", "(Shot on iPhone …)", "| Official Music Video"
+  /\s*[([][^)\]]*(?:\bby\b|@|directed|clip|visuali[sz]er|teaser|shot on|performance|session|\b4k\b|\bhd\b)[^)\]]*[)\]]/gi,
+  /\s*[|｜].*$/g,
 ];
 
 function cleanTitle(s: string) {
@@ -152,6 +158,18 @@ function pickBest(results: LrclibRecord[], track: Track) {
   );
 }
 
+/** The YouTube video behind a track, when it came from YouTube. */
+function youtubeVideoId(track: Track): string | null {
+  if (track.extra?.ytVideoId) return String(track.extra.ytVideoId);
+  const kind = settingsStore.get().sources.find((s) => s.id === track.sourceId)?.kind;
+  return kind === 'youtube' ? track.sourceTrackId : null;
+}
+
+async function fromYoutubeMusic(track: Track): Promise<{ text: string; source: string } | null> {
+  const id = youtubeVideoId(track);
+  return id ? fetchYtLyrics(id).catch(() => null) : null;
+}
+
 async function fromLyricsOvh(track: Track): Promise<string | null> {
   for (const v of queryVariants(track)) {
     if (!v.artist) continue;
@@ -197,8 +215,9 @@ export function getLyrics(track: Track, force = false): Promise<StoredLyrics> {
     else if (lrc && (lrc.syncedLyrics || lrc.plainLyrics)) {
       result = build(key, lrc.syncedLyrics ? parseLrc(lrc.syncedLyrics) : null, lrc.plainLyrics ?? null, { source: 'LRCLIB' });
     } else {
-      const plain = await fromLyricsOvh(track);
-      result = build(key, null, plain, { source: plain ? 'lyrics.ovh' : undefined });
+      const yt = await fromYoutubeMusic(track);
+      const plain = yt ? null : await fromLyricsOvh(track);
+      result = yt ? build(key, null, yt.text, { source: yt.source }) : build(key, null, plain, { source: plain ? 'lyrics.ovh' : undefined });
     }
     await d.put('lyrics', result);
     return result;

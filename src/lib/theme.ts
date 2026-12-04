@@ -30,9 +30,9 @@ function mix(a: string, b: string, t: number) {
 const systemDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
 
 /**
- * Writes the theme into CSS variables on <html>: zinc neutrals in three
- * surface steps, WCAG-checked text colours, one accent, and the frosted
- * glass used by the sidebar, bars and sheets.
+ * Writes the theme into CSS variables on <html>: Apple system greys in three
+ * surface steps, WCAG-checked text colours, one accent (Apple Music red by
+ * default), and the liquid glass used by the sidebar, bars and sheets.
  */
 export function applyTheme() {
   const s = settingsStore.get();
@@ -40,59 +40,65 @@ export function applyTheme() {
   const accent = s.accent;
   const root = document.documentElement;
 
-  // Zinc neutrals, layered surfaces, contrast-checked text (on --bg):
-  //   dark  bg near-black so floating glass stands off it · fg #fff 21:1 · fg-dim #babac4 11:1 · fg-faint #8d8d98 6.5:1
-  //   light fg #000 19:1 · fg-dim #45454d 9:1 · fg-faint #64646d 5.5:1
-  const base = dark ? '#030304' : '#f3f3f6';
+  // Apple system colours (iOS / macOS dark + light), text checked against --bg:
+  //   dark  bg pure black like Apple Music · fg #fff 21:1 · fg-dim #98989f 7.4:1 · fg-faint #6e6e73 4:1 (decoration only)
+  //   light bg white · fg #000 21:1 · fg-dim #6c6c70 5.1:1 · fg-faint #8e8e93 3.3:1 (decoration only)
+  const base = dark ? '#000000' : '#ffffff';
   // Tint only with a real colour: white / black accents would just grey the background out.
   const neutralAccent = luminance(accent) > 0.85 || luminance(accent) < 0.02;
-  const bg = s.tintBackground && !neutralAccent ? mix(base, accent, dark ? 0.05 : 0.05) : base;
+  const bg = s.tintBackground && !neutralAccent ? mix(base, accent, dark ? 0.06 : 0.04) : base;
 
   // Accent: fill for buttons/selection; text version nudged until it reads at 4.5:1 or better.
-  const accentFill = !dark && luminance(accent) > 0.9 ? '#09090b' : dark && luminance(accent) < 0.02 ? '#fafafa' : accent;
+  const accentFill = !dark && luminance(accent) > 0.9 ? '#000000' : dark && luminance(accent) < 0.02 ? '#ffffff' : accent;
   let accentText = accentFill;
   for (let i = 1; i <= 10 && contrast(accentText, base) < 4.5; i++) accentText = mix(accentFill, dark ? '#ffffff' : '#000000', i * 0.1);
-  const onAccent = contrast(accentFill, '#09090b') >= contrast(accentFill, '#ffffff') ? '#09090b' : '#ffffff';
+  // Apple puts white labels on its red: keep white while it stays readable for bold button text.
+  const onAccent = contrast(accentFill, '#ffffff') >= 3.4 ? '#ffffff' : '#000000';
+  // accent-coloured text on a white button (Play pill): a light accent would vanish, so darken it until it reads
+  let onWhite = accentFill;
+  for (let i = 1; i <= 10 && contrast(onWhite, '#ffffff') < 4.5; i++) onWhite = mix(accentFill, '#000000', i * 0.1);
 
   const vars: Record<string, string> = dark
     ? {
         '--bg': bg,
-        '--surface': '#17171b',
-        '--surface-2': '#212126',
-        '--surface-3': '#2d2d34',
-        '--line': 'rgba(255,255,255,.1)',
-        '--line-strong': 'rgba(255,255,255,.17)',
+        '--surface': '#1c1c1e',
+        '--surface-2': '#2c2c2e',
+        '--surface-3': '#3a3a3c',
+        '--line': 'rgba(84,84,88,.5)',
+        '--line-strong': 'rgba(84,84,88,.85)',
         '--fg': '#ffffff',
-        '--fg-dim': '#babac4',
-        '--fg-faint': '#8d8d98',
-        '--fill': 'rgba(255,255,255,.08)',
-        '--fill-strong': 'rgba(255,255,255,.14)',
-        '--shadow': '0 16px 40px rgba(0,0,0,.55)',
-        '--shadow-sm': '0 4px 14px rgba(0,0,0,.45)',
-        '--overlay': 'rgba(0,0,0,.62)',
-        // frosted glass: dense enough that text on it keeps the same contrast as on --bg
-        '--glass': 'rgba(26,26,31,.74)',
-        '--glass-strong': 'rgba(26,26,31,.84)',
-        '--glass-edge': 'rgba(255,255,255,.14)',
+        '--fg-dim': '#98989f',
+        '--fg-faint': '#6e6e73',
+        '--fill': 'rgba(118,118,128,.24)',
+        '--fill-strong': 'rgba(118,118,128,.36)',
+        '--shadow': '0 18px 50px rgba(0,0,0,.5)',
+        '--shadow-sm': '0 4px 14px rgba(0,0,0,.4)',
+        '--overlay': 'rgba(0,0,0,.5)',
+        // Liquid glass: thin enough to carry the colour behind it, blurred enough to keep text clear
+        '--glass': 'rgba(30,30,32,.58)',
+        '--glass-strong': 'rgba(30,30,32,.8)',
+        '--glass-edge': 'rgba(255,255,255,.13)',
+        '--glass-shine': 'rgba(255,255,255,.16)',
       }
     : {
         '--bg': bg,
-        '--surface': '#ffffff',
-        '--surface-2': '#ececf0',
-        '--surface-3': '#dedee4',
-        '--line': 'rgba(9,9,11,.1)',
-        '--line-strong': 'rgba(9,9,11,.18)',
+        '--surface': '#f2f2f7',
+        '--surface-2': '#e5e5ea',
+        '--surface-3': '#d1d1d6',
+        '--line': 'rgba(60,60,67,.16)',
+        '--line-strong': 'rgba(60,60,67,.29)',
         '--fg': '#000000',
-        '--fg-dim': '#45454d',
-        '--fg-faint': '#64646d',
-        '--fill': 'rgba(9,9,11,.06)',
-        '--fill-strong': 'rgba(9,9,11,.11)',
-        '--shadow': '0 16px 40px rgba(9,9,11,.12)',
-        '--shadow-sm': '0 4px 14px rgba(9,9,11,.07)',
-        '--overlay': 'rgba(9,9,11,.35)',
-        '--glass': 'rgba(255,255,255,.74)',
+        '--fg-dim': '#6c6c70',
+        '--fg-faint': '#8e8e93',
+        '--fill': 'rgba(118,118,128,.12)',
+        '--fill-strong': 'rgba(118,118,128,.2)',
+        '--shadow': '0 16px 40px rgba(0,0,0,.12)',
+        '--shadow-sm': '0 4px 14px rgba(0,0,0,.08)',
+        '--overlay': 'rgba(0,0,0,.3)',
+        '--glass': 'rgba(255,255,255,.62)',
         '--glass-strong': 'rgba(255,255,255,.86)',
-        '--glass-edge': 'rgba(9,9,11,.08)',
+        '--glass-edge': 'rgba(0,0,0,.07)',
+        '--glass-shine': 'rgba(255,255,255,.9)',
       };
   // older names still used around the stylesheet
   Object.assign(vars, {
@@ -105,6 +111,7 @@ export function applyTheme() {
     '--accent': accentFill,
     '--accent-text': accentText,
     '--on-accent': onAccent,
+    '--accent-on-white': onWhite,
     // switches: the accent when it is a real colour, green when the accent is neutral
     '--switch-on': luminance(accent) > 0.85 || luminance(accent) < 0.02 ? '#30d158' : accent,
     '--accent-soft': `color-mix(in srgb, ${accentFill} ${dark ? 16 : 12}%, transparent)`,

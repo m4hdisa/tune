@@ -14,7 +14,7 @@ import { useStore } from '../../lib/store';
 import { toast } from '../../lib/toast';
 import type { Playlist, PlaylistItem, TrackMeta } from '../../lib/types';
 import { player } from '../../player/player';
-import { EmptyState, MenuItem, MissingRow, openSheet, PageHeader, TrackRow } from '../components';
+import { CollectionHero, EmptyState, MenuItem, MissingRow, openSheet, PageHeader, TrackRow } from '../components';
 import { formatTotal } from '../hooks';
 import {
   IconArrowDown,
@@ -24,9 +24,7 @@ import {
   IconDownload,
   IconImport,
   IconMore,
-  IconPlay,
   IconRefresh,
-  IconShuffle,
   IconTrash,
 } from '../icons';
 import { navigate } from '../router';
@@ -127,40 +125,36 @@ export function PlaylistPage({ id }: { id: string }) {
   );
 
   return (
-    <div className="page">
+    <div className="page collection">
       <PageHeader
         title=""
         back
+        floating
         actions={
-          <button className="icon-btn" aria-label="Playlist options" onClick={() => openSheet(<PlaylistMenu p={p} />, p.name)}>
-            <IconMore />
+          <button className="round-btn" aria-label="Playlist options" onClick={() => openSheet(<PlaylistMenu p={p} />, p.name)}>
+            <IconMore size={20} />
           </button>
         }
       />
-      <div className="playlist-hero">
-        <PlaylistCover playlist={p} size={180} />
-        <div className="playlist-meta">
-          <h1 dir="auto">{p.name}</h1>
-          {p.description && <p className="dim small" dir="auto">{p.description.replace(/<[^>]+>/g, '')}</p>}
-          <div className="dim small">
-            {p.items.length} songs{total ? `, ${formatTotal(total)}` : ''}
-            {p.origin !== 'manual' ? `. Imported from ${p.origin === 'file' ? 'a file' : p.origin === 'youtube' ? 'YouTube' : 'Spotify'}` : ''}
-          </div>
-          <div className="toolbar">
-            <button className="btn primary" disabled={!playable.length} onClick={() => player.playTracks(playable, 0, p.name)}>
-              <IconPlay size={16} /> Play
+      <CollectionHero
+        art={<PlaylistCover playlist={p} size="100%" />}
+        backdropTrack={playable.find((t) => t.artworkKey) ?? playable[0]}
+        backdropUrl={p.coverUrl}
+        title={p.name}
+        subtitle={p.origin === 'manual' ? 'Playlist' : `Imported from ${p.origin === 'file' ? 'a file' : p.origin === 'youtube' ? 'YouTube' : 'Spotify'}`}
+        meta={`${p.items.length} songs${total ? ` · ${formatTotal(total)}` : ''}`}
+        description={p.description}
+        playable={playable.length > 0}
+        onPlay={() => player.playTracks(playable, 0, p.name)}
+        onShuffle={() => player.shufflePlay(playable, p.name)}
+        extra={
+          notOffline.length > 0 && (
+            <button className="hero-circle" aria-label="Download for offline" title="Download for offline" onClick={() => downloadTracks(notOffline)}>
+              <IconDownload size={18} />
             </button>
-            <button className="btn" disabled={!playable.length} onClick={() => player.shufflePlay(playable, p.name)}>
-              <IconShuffle size={16} /> Shuffle
-            </button>
-            {notOffline.length > 0 && (
-              <button className="btn" onClick={() => downloadTracks(notOffline)}>
-                <IconDownload size={16} /> Download
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+          )
+        }
+      />
 
       {missing.length > 0 && (
         <div className="banner">
@@ -178,6 +172,7 @@ export function PlaylistPage({ id }: { id: string }) {
 
       {!p.items.length && <EmptyState title="This playlist is empty" text="Add songs from any song's ⋯ menu." />}
 
+      <div className="tracklist">
       {p.items.map((item, index) => {
         const t = item.trackId ? tracks[item.trackId] : undefined;
         if (!t) {
@@ -192,6 +187,7 @@ export function PlaylistPage({ id }: { id: string }) {
           />
         );
       })}
+      </div>
     </div>
   );
 }

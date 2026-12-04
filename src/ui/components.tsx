@@ -1,5 +1,8 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { lookupArtwork } from '../lib/artwork';
+import { useCoverTint } from '../lib/color';
+import { toggleFollow, useIsFollowing } from '../lib/follows';
+import { primaryArtist } from '../lib/taste';
 import { useCachedImage } from '../lib/imageCache';
 import {
   addToPlaylist,
@@ -17,15 +20,14 @@ import { errorText, toast, toastStore } from '../lib/toast';
 import type { Track, TrackMeta } from '../lib/types';
 import { player, playerStore } from '../player/player';
 import { getSource } from '../sources/registry';
-import { formatTime, useArtwork, useOnline } from './hooks';
+import { formatTime, useArtwork, useDisplayArtwork, useOnline } from './hooks';
 import {
-  IconBookmark,
-  IconBookmarkFill,
   IconPlay,
-  IconPlayOutline,
-  IconSound,
+  IconShuffle,
   IconUserBold,
-  IconChevronLeft,
+  IconFollow,
+  IconFollowing,
+  IconChevronLeftBold,
   IconClose,
   IconDownload,
   IconHeart,
@@ -36,6 +38,7 @@ import {
   IconPlus,
   IconQueue,
   IconTrash,
+  IconChevronRightBold,
 } from './icons';
 import { navigate } from './router';
 
@@ -60,6 +63,8 @@ export const Cover = memo(function Cover({
   size,
   radius = 8,
   className = '',
+  artist,
+  fallback,
 }: {
   track?: Pick<Track, 'artworkKey' | 'title' | 'artist'> & { duration?: number; extra?: Track['extra'] };
   url?: string;
@@ -67,6 +72,10 @@ export const Cover = memo(function Cover({
   size?: number | string;
   radius?: number;
   className?: string;
+  /** No picture: a person silhouette instead of initials (artists). */
+  artist?: boolean;
+  /** No picture: show this instead (e.g. the artist's song cover). */
+  fallback?: ReactNode;
 }) {
   const resolved = useArtwork(url ? { artworkKey: url } : track);
   const [failed, setFailed] = useState(false);
@@ -90,11 +99,13 @@ export const Cover = memo(function Cover({
   const remote = !missing ? resolved : found && !foundFailed ? found : null;
   // covers come from the on-disk cache after the first download
   const { src, pending } = useCachedImage(remote);
+  // YouTube's 4:3 video thumbnails carry black bars above and below the 16:9 picture
+  const letterboxed = !!remote && remote.includes('ytimg.com/vi') && /(hq|sd)default\.(jpg|webp)/.test(remote);
   if (pending) return <div className={`cover ${className}`} style={style} aria-hidden />;
   if (src) {
     return (
       <img
-        className={`cover ${className}`}
+        className={`cover ${letterboxed ? 'letterboxed' : ''} ${className}`}
         src={src}
         alt=""
         loading="lazy"
@@ -104,8 +115,16 @@ export const Cover = memo(function Cover({
       />
     );
   }
-  const label = initials(track?.title ?? seed);
+  if (fallback) return <>{fallback}</>;
   const px = typeof size === 'number' ? size : 120;
+  if (artist) {
+    return (
+      <div className={`cover cover-fallback artist ${className}`} style={style} aria-hidden>
+        <IconUserBold size={Math.max(16, px * 0.46)} />
+      </div>
+    );
+  }
+  const label = initials(track?.title ?? seed);
   return (
     <div
       className={`cover cover-fallback ${className}`}
@@ -226,6 +245,56 @@ export function Segmented<T extends string>({
   );
 }
 
+/** Loading placeholder shaped like track rows. */
+export function SkeletonRows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="skeleton-rows" aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skeleton-row" style={{ ['--i' as string]: i }}>
+          <span className="skeleton-cover" />
+          <span className="skeleton-text">
+            <span className="skeleton-line" />
+            <span className="skeleton-line short" />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Loading placeholder shaped like a collection page: big cover, title, the two buttons, then songs. */
+export function CollectionSkeleton() {
+  return (
+    <div className="collection-skeleton" aria-hidden>
+      <div className="skeleton-hero-art" />
+      <div className="skeleton-hero-info">
+        <span className="skeleton-line title" />
+        <span className="skeleton-line short" />
+        <div className="skeleton-actions">
+          <span />
+          <span />
+        </div>
+      </div>
+      <SkeletonRows count={8} />
+    </div>
+  );
+}
+
+/** "Follow artist" in a song's ⋯ menu. */
+function FollowMenuItem({ id, name }: { id: string; name: string }) {
+  const following = useIsFollowing(id, name);
+  return (
+    <MenuItem
+      icon={following ? <IconFollowing size={20} /> : <IconFollow size={20} />}
+      label={following ? `Unfollow ${name}` : `Follow ${name}`}
+      onClick={() => {
+        const now = toggleFollow({ id, name });
+        toast(now ? `Following ${name}` : `Unfollowed ${name}`);
+      }}
+    />
+  );
+}
+
 export function EmptyState({ icon, title, text, children }: { icon?: ReactNode; title: string; text?: string; children?: ReactNode }) {
   return (
     <div className="empty">
@@ -237,17 +306,160 @@ export function EmptyState({ icon, title, text, children }: { icon?: ReactNode; 
   );
 }
 
-export function PageHeader({ title, actions, back }: { title: ReactNode; actions?: ReactNode; back?: boolean }) {
+/**
+ * Apple large-title header. `back` adds a round glass back button; `floating`
+ * lays the buttons over a full-bleed collection hero (no title in the bar).
+ */
+export function PageHeader({
+  title,
+  actions,
+  back,
+  floating,
+}: {
+  title: ReactNode;
+  actions?: ReactNode;
+  back?: boolean;
+  floating?: boolean;
+}) {
   return (
-    <header className="page-header">
+    <header className={`page-header ${back ? 'with-back' : ''} ${floating ? 'floating' : ''}`}>
       {back && (
-        <button className="icon-btn" aria-label="Back" onClick={() => history.back()}>
-          <IconChevronLeft />
+        <button className="round-btn" aria-label="Back" onClick={() => history.back()}>
+          <IconChevronLeftBold size={18} />
         </button>
       )}
-      <h1>{title}</h1>
+      <h1 dir="auto">{title}</h1>
       <div className="page-actions">{actions}</div>
     </header>
+  );
+}
+
+/** Apple section header: bold title, optional "›" when the title opens a page. */
+export function SectionHeader({ title, onMore, moreLabel, right }: { title: ReactNode; onMore?: () => void; moreLabel?: string; right?: ReactNode }) {
+  return (
+    <div className="section-row">
+      {onMore && !moreLabel ? (
+        <button className="section-title link" onClick={onMore}>
+          {title}
+          <IconChevronRightBold size={18} className="section-chevron" />
+        </button>
+      ) : (
+        <h2 className="section-title">{title}</h2>
+      )}
+      {onMore && moreLabel && (
+        <button className="link-btn" onClick={onMore}>
+          {moreLabel}
+        </button>
+      )}
+      {right}
+    </div>
+  );
+}
+
+/**
+ * Album / playlist header, Apple Music style.
+ * Phones: the cover runs edge to edge and melts into a blurred copy of itself,
+ * centred title, subtitle in the accent, then [shuffle] [Play] [extra] (Chroma layout).
+ * Wide screens: cover on the left, text and Play / Shuffle pills beside it.
+ */
+export function CollectionHero({
+  art,
+  backdropTrack,
+  backdropUrl,
+  title,
+  subtitle,
+  meta,
+  description,
+  playable,
+  onPlay,
+  onShuffle,
+  extra,
+}: {
+  art: ReactNode;
+  backdropTrack?: Track;
+  backdropUrl?: string;
+  title: string;
+  subtitle?: ReactNode;
+  meta?: ReactNode;
+  description?: string;
+  playable: boolean;
+  onPlay: () => void;
+  onShuffle: () => void;
+  extra?: ReactNode;
+}) {
+  const fromTrack = useDisplayArtwork(backdropUrl ? undefined : backdropTrack);
+  const fromUrl = useCachedImage(backdropUrl ?? null).src;
+  const backdrop = fromUrl ?? fromTrack;
+  // phones: the page under the cover takes the cover's main colour, a little darker (Apple Music artist pages)
+  const tint = useCoverTint(backdrop);
+  const text = description?.replace(/<[^>]+>/g, '').trim();
+  const heroRef = useRef<HTMLDivElement>(null);
+
+  // phones: the cover stays pinned behind the page and melts into a blurred background as the list scrolls over it
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const h = el.querySelector<HTMLElement>('.hero-art-spacer')?.offsetHeight || window.innerWidth;
+      el.style.setProperty('--hero-p', Math.min(1, Math.max(0, window.scrollY / (h * 0.85))).toFixed(3));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  return (
+    <div className={`collection-hero ${tint ? 'tinted' : ''}`} ref={heroRef}>
+      {tint && (
+        <div
+          className="collection-tint only-narrow"
+          style={{ ['--tint-dark' as string]: tint.dark, ['--tint-light' as string]: tint.light }}
+          aria-hidden
+        />
+      )}
+      <div className={`hero-backdrop ${backdrop ? 'on' : ''}`} style={backdrop ? { backgroundImage: `url("${backdrop}")` } : undefined} aria-hidden />
+      <div className="hero-art-spacer only-narrow" aria-hidden />
+      <div className="hero-art">
+        {art}
+        <div className="blur-veil only-narrow" aria-hidden />
+      </div>
+      <div className="hero-info">
+        <h1 className="hero-title" dir="auto">
+          {title}
+        </h1>
+        {subtitle && (
+          <div className="hero-subtitle" dir="auto">
+            {subtitle}
+          </div>
+        )}
+        {meta && <div className="hero-meta">{meta}</div>}
+        {text && (
+          <p className="hero-desc" dir="auto">
+            {text.slice(0, 300)}
+          </p>
+        )}
+        <div className="hero-actions">
+          <button className="hero-circle only-narrow" aria-label="Shuffle" disabled={!playable} onClick={onShuffle}>
+            <IconShuffle size={18} />
+          </button>
+          <button className="hero-pill primary" disabled={!playable} onClick={onPlay}>
+            <IconPlay size={16} /> Play
+          </button>
+          <button className="hero-pill only-wide" disabled={!playable} onClick={onShuffle}>
+            <IconShuffle size={16} /> Shuffle
+          </button>
+          {extra}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -329,12 +541,11 @@ export function TrackRow({
   const blocked = !!stored.extra?.blocked;
   const unavailable = (!online && !stored.offline) || blocked;
 
-  const popularity = Number(stored.extra?.popularity) || 0;
   const live = !!stored.extra?.live;
 
   return (
-    <div className={`track-row ${isCurrent ? 'current' : ''} ${unavailable ? 'unavailable' : ''}`}>
-      {showIndex && index !== undefined && <span className="track-index">{String(index + 1).padStart(2, '0')}</span>}
+    <div className={`track-row ${isCurrent ? 'current' : ''} ${unavailable ? 'unavailable' : ''} ${showIndex ? 'numbered' : ''}`}>
+      {showIndex && index !== undefined && <span className="track-index">{index + 1}</span>}
       <button
         className="track-main"
         onClick={onPlay}
@@ -342,7 +553,7 @@ export function TrackRow({
         title={blocked ? 'YouTube marks this video as unavailable (blocked or removed)' : undefined}
       >
         <div className="track-cover">
-          <Cover track={stored} size={58} radius={10} />
+          <Cover track={stored} size={48} radius={6} />
           {isCurrent ? (
             <span className={`eq-bars ${playing ? 'playing' : ''}`} aria-hidden>
               <i />
@@ -351,20 +562,13 @@ export function TrackRow({
             </span>
           ) : (
             <span className="row-play" aria-hidden>
-              <IconPlay size={14} />
+              <IconPlay size={16} />
             </span>
           )}
         </div>
         <div className="track-text">
-          <div className="track-line">
-            <span className="track-title" dir="auto">
-              {stored.title}
-            </span>
-            <span className="track-dot" aria-hidden />
-            <span className="track-artist-inline" dir="auto">
-              <IconUserBold size={14} />
-              {stored.artist}
-            </span>
+          <div className="track-title" dir="auto">
+            {stored.title}
           </div>
           <div className="track-sub" dir="auto">
             {stored.liked && <IconHeartFill size={11} className="liked-mark" />}
@@ -373,30 +577,22 @@ export function TrackRow({
           </div>
         </div>
       </button>
-      <span className="track-plays">
-        {popularity > 0 && (
-          <>
-            <IconPlayOutline size={22} />
-            {compact(popularity)} {live ? 'Listeners' : 'Plays'}
-          </>
-        )}
+      <span className="track-col artist" dir="auto">
+        {stored.artist}
       </span>
-      <span className="track-dur">
-        {live ? (
-          <span className="live-pill">LIVE</span>
-        ) : (
-          <>
-            <IconSound size={22} />
-            {formatTime(stored.duration)}
-          </>
-        )}
+      <span className="track-col album" dir="auto">
+        {stored.album ?? ''}
       </span>
-      <span className="track-duration">{live ? <span className="live-pill">LIVE</span> : formatTime(stored.duration)}</span>
-      <button className={`icon-btn subtle track-save ${stored.liked ? 'active' : ''}`} aria-label={stored.liked ? 'Remove from liked' : 'Like'} onClick={() => void toggleLike(stored)}>
-        {stored.liked ? <IconBookmarkFill size={20} /> : <IconBookmark size={20} />}
-      </button>
       <button
-        className="icon-btn subtle"
+        className={`icon-btn subtle track-like ${stored.liked ? 'active' : ''}`}
+        aria-label={stored.liked ? 'Remove from liked' : 'Like'}
+        onClick={() => void toggleLike(stored)}
+      >
+        {stored.liked ? <IconHeartFill size={16} /> : <IconHeart size={16} />}
+      </button>
+      <span className="track-duration">{live ? <span className="live-pill">LIVE</span> : formatTime(stored.duration)}</span>
+      <button
+        className="icon-btn subtle track-more"
         aria-label="More"
         onClick={() => openSheet(<TrackMenu track={stored} extra={extraMenu} />, stored.title)}
       >
@@ -408,6 +604,30 @@ export function TrackRow({
 
 const compactFmt = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 export const compact = (n: number) => compactFmt.format(n);
+
+/**
+ * Songs the app cannot store itself here (YouTube in a browser: its servers do not let a web page read the
+ * audio) open as an audio file in a new tab, where the browser's own player saves it (⋮ → Download).
+ * The tab is opened right away, inside the tap, so popup blockers let it through; the address follows.
+ */
+async function saveAudioFile(track: Track) {
+  const tab = window.open('', '_blank');
+  try {
+    const source = getSource(track.sourceId);
+    if (!source) throw new Error('The source of this song is disabled or removed');
+    const url = await source.getStreamUrl(track);
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = url;
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+    toast('Opened the audio in a new tab: use ⋮ → Download there to save it.');
+  } catch (err) {
+    tab?.close();
+    toast(errorText(err));
+  }
+}
 
 export function TrackMenu({ track, extra }: { track: Track; extra?: ReactNode }) {
   const source = getSource(track.sourceId);
@@ -446,6 +666,9 @@ export function TrackMenu({ track, extra }: { track: Track; extra?: ReactNode })
           onClick={() => downloadTracks([track])}
         />
       )}
+      {track.sourceId !== 'local' && source && !source.capabilities.download && !track.offline && (
+        <MenuItem icon={<IconDownload size={20} />} label="Save audio file" onClick={() => void saveAudioFile(track)} />
+      )}
       {track.sourceId !== 'local' && track.offline && (
         <MenuItem icon={<IconTrash size={20} />} label="Remove download" onClick={() => void removeDownload(track)} />
       )}
@@ -455,6 +678,9 @@ export function TrackMenu({ track, extra }: { track: Track; extra?: ReactNode })
           label="Go to artist"
           onClick={() => navigate(`/yt/channel/${String(track.extra?.channelId)}`)}
         />
+      )}
+      {typeof track.extra?.channelId === 'string' && track.extra.channelId.startsWith('UC') && (
+        <FollowMenuItem id={track.extra.channelId} name={primaryArtist(track.artist) || track.artist} />
       )}
       {extra}
       {inLibrary && (
@@ -511,7 +737,7 @@ export function MissingRow({ meta, onRemove }: { meta: TrackMeta; onRemove?: () 
     <div className="track-row missing">
       <div className="track-main" aria-disabled>
         <div className="track-cover">
-          <Cover url={meta.artwork} seed={meta.artist + meta.title} size={46} radius={6} />
+          <Cover url={meta.artwork} seed={meta.artist + meta.title} size={48} radius={6} />
         </div>
         <div className="track-text">
           <div className="track-title" dir="auto">

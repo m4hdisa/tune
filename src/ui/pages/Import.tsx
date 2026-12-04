@@ -10,13 +10,14 @@ import {
   spotifyLogout,
   type SpotifyPlaylistSummary,
 } from '../../import/spotify';
-import { fetchYoutubePlaylist, parseYoutubePlaylistId } from '../../import/youtube';
-import { importPlaylist } from '../../lib/library';
+import { parseYoutubeLink, type YoutubeLink } from '../../import/youtube';
+import { fetchYtPlaylist, fetchYtVideos } from '../../sources/youtube';
+import { importPlaylist, saveYoutubePlaylist, youtubePlaylistIn } from '../../lib/library';
 import { settingsStore } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { errorText } from '../../lib/toast';
 import type { ImportOrigin, TrackMeta } from '../../lib/types';
-import { Cover, PageHeader, ProgressBar, Segmented } from '../components';
+import { Cover, PageHeader, ProgressBar, Segmented, SkeletonRows } from '../components';
 import { IconCheck, IconFolder, IconLink } from '../icons';
 import { navigate } from '../router';
 
@@ -53,19 +54,52 @@ export function ImportPage() {
     }
   }
 
+  /** YouTube playlists come in as they are: their songs already play from YouTube. */
+  async function runYoutube(link: YoutubeLink, name: string) {
+    setJob({ phase: 'reading', done: 0, total: 0 });
+    try {
+      const listing =
+        link.kind === 'playlist'
+          ? await fetchYtPlaylist(link.id, 'youtube', 20)
+          : {
+              title: name.trim() || 'YouTube mix',
+              tracks: await fetchYtVideos(link.ids, 'youtube', (n, t) => setJob({ phase: 'reading', done: n, total: t })),
+              artwork: undefined,
+              description: undefined,
+            };
+      if (!listing.tracks.length) throw new Error('No songs found here (videos have to be public or unlisted).');
+      const ref = link.kind === 'playlist' ? link.id : videosRef(link.ids);
+      const r = await saveYoutubePlaylist(listing.title, listing.tracks, { ref, coverUrl: listing.artwork, description: listing.description });
+      setJob({
+        phase: 'done',
+        name: r.playlist.name,
+        done: r.added,
+        total: listing.tracks.length,
+        result: { id: r.playlist.id, matched: r.added, missing: r.skipped },
+      });
+    } catch (err) {
+      setJob({ phase: 'error', done: 0, total: 0, error: errorText(err) });
+    }
+  }
+
   const busy = job?.phase === 'reading' || job?.phase === 'matching';
 
   return (
     <div className="page">
       <PageHeader title="Import playlist" />
-      <p className="dim">
-        Importing copies the song list (title, artist, duration, ISRC). Each song is then looked up in your music sources; songs no source has yet are kept as
-        “missing” and get linked automatically when you add them later.
-      </p>
-      <p className="dim small">
-        Note: the free sources (Audius, Internet Archive) have independent music and many classic Persian uploads, but not every mainstream song. For missing
-        songs, add the music files from your device (Library → Add files) and they will be linked automatically.
-      </p>
+      {tab === 'youtube' ? (
+        <p className="dim">Paste a link from YouTube or YouTube Music. The songs come in as they are and play straight from YouTube.</p>
+      ) : (
+        <>
+          <p className="dim">
+            Importing copies the song list (title, artist, duration, ISRC). Each song is then looked up in your music sources; songs no source has yet are
+            kept as “missing” and get linked automatically when you add them later.
+          </p>
+          <p className="dim small">
+            For missing songs, add the music files from your device (Library → Add files) and they will be linked automatically.
+          </p>
+        </>
+      )}
       <Segmented<Tab>
         value={tab}
         onChange={setTab}
@@ -121,7 +155,7 @@ export function ImportPage() {
       {!busy && job?.phase !== 'done' && (
         <>
           {tab === 'spotify' && <SpotifyImport run={run} />}
-          {tab === 'youtube' && <YoutubeImport run={run} />}
+          {tab === 'youtube' && <YoutubeImport runYoutube={(link, name) => void runYoutube(link, name)} />}
           {tab === 'file' && <FileImport run={run} />}
         </>
       )}
@@ -201,7 +235,7 @@ function SpotifyImport({ run }: { run: RunFn }) {
           <div className="track-sub">Your saved tracks on Spotify</div>
         </div>
       </button>
-      {!lists && !error && <div className="dim small">Loading your playlists… <span className="spinner" /></div>}
+      {!lists && !error && <SkeletonRows count={5} />}
       {lists?.map((l) => (
         <button key={l.id} className="list-row" onClick={() => run('spotify', (p) => fetchSpotifyPlaylist(l.id, p), l.id)}>
           <Cover url={l.image} seed={l.name} size={52} radius={6} />
@@ -227,33 +261,55 @@ function SpotifyImport({ run }: { run: RunFn }) {
   );
 }
 
-function YoutubeImport({ run }: { run: RunFn }) {
-  const key = useStore(settingsStore, (s) => s.youtubeApiKey);
+/** A stable short key for a list of video ids, so importing the same list again updates it. */
+function videosRef(ids: string[]): string {
+  let h = 5381;
+  for (const c of ids.join(',')) h = ((h << 5) + h + c.charCodeAt(0)) | 0;
+  return 'videos:' + (h >>> 0).toString(36) + ':' + ids.length;
+}
+
+function YoutubeImport({ runYoutube }: { runYoutube: (link: YoutubeLink, name: string) => void }) {
   const [url, setUrl] = useState('');
-  const id = parseYoutubePlaylistId(url);
-  if (!key) {
-    return (
-      <div className="card-box">
-        <h3>YouTube playlists</h3>
-        <p className="dim">
-          Needs a free YouTube Data API key: Google Cloud Console → enable “YouTube Data API v3” → Credentials → API key. Paste it in Settings → Connections.
-        </p>
-        <button className="btn primary" onClick={() => navigate('/settings')}>
-          Open Settings
-        </button>
-      </div>
-    );
-  }
+  const [name, setName] = useState('');
+  const link = parseYoutubeLink(url);
+  const ref = link ? (link.kind === 'playlist' ? link.id : videosRef(link.ids)) : null;
+  const saved = ref ? youtubePlaylistIn(ref) : undefined;
   return (
     <div className="stack">
-      <div className="inline-form">
-        <IconLink size={18} />
-        <input placeholder="Paste a YouTube or YouTube Music playlist link" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button className="btn small primary" disabled={!id} onClick={() => id && run('youtube', (p) => fetchYoutubePlaylist(id, p), id)}>
-          Import
-        </button>
-      </div>
-      <p className="dim small">Public and unlisted playlists. Video titles like “Artist - Song (Official Video)” are cleaned up automatically.</p>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (link) runYoutube(link, name);
+        }}
+      >
+        <div className="inline-form">
+          <IconLink size={18} />
+          <input
+            placeholder="Paste a YouTube or YouTube Music link"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" className="btn small primary" disabled={!link}>
+            {saved ? 'Update' : 'Import'}
+          </button>
+        </div>
+        {link?.kind === 'videos' && !saved && (
+          <div className="inline-form">
+            <input placeholder={`Playlist name (${link.ids.length} song${link.ids.length === 1 ? '' : 's'})`} value={name} onChange={(e) => setName(e.target.value)} dir="auto" />
+          </div>
+        )}
+      </form>
+      {url.trim() && !link && <div className="error-text small">That doesn't look like a YouTube link to a playlist or to videos.</div>}
+      {link?.kind === 'videos' && <div className="dim small">{link.ids.length} song{link.ids.length === 1 ? '' : 's'} in this link.</div>}
+      {saved && <div className="dim small">Already in your library as “{saved.name}”. Importing again adds its new songs.</div>}
+      <p className="dim small">
+        Playlists, albums and mixes (links with “list=”), lists of videos (watch_videos?video_ids=…) and single songs. Public and unlisted only. No API
+        key is needed.
+      </p>
     </div>
   );
 }

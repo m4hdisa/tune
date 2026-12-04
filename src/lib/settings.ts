@@ -3,28 +3,30 @@ import { createStore } from './store';
 import type { Settings, SourceConfig } from './types';
 
 export const ACCENTS = [
-  '#ffffff', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
+  '#fa2d48', '#ffffff', '#ff5c7a', '#ff7849', '#ffb020', '#f5d90a', '#a3e635', '#34d399', '#10b981', '#14b8a6',
   '#22d3ee', '#38bdf8', '#2563eb', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
   '#f43f5e', '#94a3b8', '#c8a27a',
 ];
 
-const SETTINGS_VERSION = 7;
+const SETTINGS_VERSION = 10;
 
 const DEFAULT_SOURCES: SourceConfig[] = [
   // first in the list = first in search results (rank.ts reads this order)
   { id: 'youtube', kind: 'youtube', name: 'YouTube', enabled: true, options: {} },
-  { id: 'local', kind: 'local', name: 'On this device', enabled: true, options: {} },
-  { id: 'audius', kind: 'audius', name: 'Audius', enabled: true, options: {} },
-  { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: true, options: {} },
-  { id: 'radio', kind: 'radio', name: 'Internet radio', enabled: true, options: {} },
+  // the rest are off until switched on: YouTube alone gives the popular catalogue.
+  // Songs already in the library keep playing from any of them either way.
+  { id: 'local', kind: 'local', name: 'On this device', enabled: false, options: {} },
+  { id: 'audius', kind: 'audius', name: 'Audius', enabled: false, options: {} },
+  { id: 'archive', kind: 'archive', name: 'Internet Archive', enabled: false, options: {} },
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'dark',
-  accent: '#ffffff',
+  accent: '#fa2d48',
   tintBackground: false,
   ambientArtwork: true,
   playerStyle: 'classic',
+  glassStyle: 'classic',
   autoplay: true,
   autoDownloadLiked: true,
   eqEnabled: false,
@@ -49,7 +51,7 @@ export async function loadSettings() {
     merged = {
       ...merged,
       sources: [...merged.sources.map((s) => (s.id === 'demo' ? { ...s, enabled: false } : s)), ...added],
-      accent: ACCENTS[0],
+      accent: '#ffffff',
       tintBackground: false,
       playerStyle: 'classic',
     };
@@ -72,7 +74,25 @@ export async function loadSettings() {
     // v7: YouTube source — added at the top so it leads search results
     merged = { ...merged, sources: [...DEFAULT_SOURCES.filter((s) => s.id === 'youtube'), ...merged.sources] };
   }
+  if ((saved.version ?? 1) < 8 && merged.accent.toLowerCase() === '#ffffff') {
+    // v8: Apple Music look, red accent (a picked colour is kept)
+    merged = { ...merged, accent: '#fa2d48' };
+  }
   settingsStore.set(merged);
+  if ((saved.version ?? 1) < 9) {
+    // v9: only the first YouTube source stays on; the others become opt-in
+    let firstYoutube = true;
+    merged = {
+      ...merged,
+      sources: merged.sources.map((s) => {
+        const keep = s.kind === 'youtube' && firstYoutube && s.enabled;
+        if (s.kind === 'youtube' && s.enabled) firstYoutube = false;
+        return { ...s, enabled: keep };
+      }),
+    };
+  }
+  // v10: internet radio stations are gone (the Radio tab is made of mixes now)
+  merged = { ...merged, sources: merged.sources.filter((s) => s.kind !== 'radio') };
   if ((saved.version ?? 1) < SETTINGS_VERSION) void kvSet('settings', { ...merged, version: SETTINGS_VERSION });
 }
 

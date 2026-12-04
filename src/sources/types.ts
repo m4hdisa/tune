@@ -55,11 +55,22 @@ export interface MusicSource {
 
   /** Optional: shelves for the Home "Discover" area (trending, popular, …). */
   browse?(): Promise<BrowseShelf[]>;
+
+  /** Optional: songs like this one (a radio built from it), for "For You" on Home. */
+  related?(track: Track): Promise<Track[]>;
 }
 
 export interface BrowseShelf {
   title: string;
   tracks: Track[];
+  /** How Home lays it out: song cards (default), a ranked four-row grid, or round artist tiles. */
+  style?: 'cards' | 'ranked' | 'artists';
+  /** For style 'artists': the artist pages shown instead of tracks. */
+  entities?: SearchEntity[];
+  /** Position on Home, lowest first. */
+  order?: number;
+  /** What it is about, so Home can put the shelves a listener cares about first: 'persian', 'hiphop', 'pop', … */
+  topics?: string[];
 }
 
 export type SourceFactory = (config: SourceConfig) => MusicSource;

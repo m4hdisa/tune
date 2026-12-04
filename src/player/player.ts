@@ -5,7 +5,7 @@ import { settingsStore } from '../lib/settings';
 import { createStore } from '../lib/store';
 import { errorText, toast } from '../lib/toast';
 import type { RepeatMode, Track } from '../lib/types';
-import { getSource } from '../sources/registry';
+import { getSource, getSources } from '../sources/registry';
 import { Equalizer } from './eq';
 import * as media from './mediaSession';
 import { lookupArtwork } from '../lib/artwork';
@@ -13,6 +13,8 @@ import { lookupArtwork } from '../lib/artwork';
 export interface PlayerState {
   queue: Track[];
   index: number;
+  /** Similar songs for the current one are being looked up for Up next. */
+  suggesting?: boolean;
   playing: boolean;
   loading: boolean;
   shuffle: boolean;
@@ -81,8 +83,35 @@ export async function artworkUrl(track: Pick<Track, 'artworkKey'> | undefined): 
   return null;
 }
 
+/**
+ * Only audio the page is allowed to read can go through Web Audio. YouTube's servers (googlevideo) send no
+ * CORS headers, so a routed element playing them either fails to load (CORS mode) or plays silence: blob:
+ * (your files, downloads), data: and same-origin URLs are the ones the equalizer can hear.
+ */
+function eqCanHear(url: string): boolean {
+  if (url.startsWith('blob:') || url.startsWith('data:')) return true;
+  try {
+    return new URL(url, location.href).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function makeAudio(): HTMLAudioElement {
+  const a = new Audio();
+  a.preload = 'auto';
+  a.volume = savedVolume * savedVolume; // perceptual curve, see applyVolume
+  a.setAttribute('playsinline', '');
+  return a;
+}
+
 class Player {
-  readonly audio: HTMLAudioElement;
+  /** The element playing now: `plain`, or `routed` when the equalizer is on and can hear the song. */
+  audio: HTMLAudioElement;
+  /** Never touches Web Audio, so any stream plays (YouTube included). */
+  private readonly plain: HTMLAudioElement;
+  /** Goes through the equalizer once it is built (routing an element can never be undone). */
+  private readonly routed: HTMLAudioElement;
   readonly eq: Equalizer;
   private loadToken = 0;
   private historyLogged = false;
@@ -95,12 +124,13 @@ class Player {
   private volumeBeforeMute = 1;
 
   constructor() {
-    this.audio = new Audio();
-    this.audio.preload = 'auto';
-    this.audio.volume = savedVolume * savedVolume; // perceptual curve, see applyVolume
-    this.audio.setAttribute('playsinline', '');
-    this.eq = new Equalizer(this.audio);
-    this.bindAudio();
+    this.plain = makeAudio();
+    this.routed = makeAudio();
+    this.routed.crossOrigin = 'anonymous';
+    this.audio = this.plain;
+    this.eq = new Equalizer(this.routed);
+    this.bindAudio(this.plain);
+    this.bindAudio(this.routed);
     this.bindMediaSession();
     this.bindSettings();
     window.addEventListener('pagehide', () => this.save());
@@ -125,21 +155,23 @@ class Player {
 
   /* ───────────── audio element ───────────── */
 
-  private bindAudio() {
-    const a = this.audio;
-    a.addEventListener('play', () => {
+  private bindAudio(el: HTMLAudioElement) {
+    // events of the element that is not playing (one just switched away from) are ignored
+    const a = el;
+    const on = (type: string, fn: () => void) => el.addEventListener(type, () => el === this.audio && fn());
+    on('play', () => {
       this.patch({ playing: true });
       this.eq.resume();
       this.updatePositionState(true);
     });
-    a.addEventListener('pause', () => {
+    on('pause', () => {
       this.patch({ playing: false });
       this.updatePositionState(true);
     });
-    a.addEventListener('waiting', () => this.patch({ loading: true }));
-    a.addEventListener('playing', () => this.patch({ loading: false }));
-    a.addEventListener('canplay', () => this.patch({ loading: false }));
-    a.addEventListener('loadedmetadata', () => {
+    on('waiting', () => this.patch({ loading: true }));
+    on('playing', () => this.patch({ loading: false }));
+    on('canplay', () => this.patch({ loading: false }));
+    on('loadedmetadata', () => {
       if (this.pendingSeek !== null) {
         a.currentTime = Math.min(this.pendingSeek, a.duration || this.pendingSeek);
         this.pendingSeek = null;
@@ -147,14 +179,14 @@ class Player {
       timeStore.set({ position: a.currentTime, duration: this.duration() });
       this.updatePositionState(true);
     });
-    a.addEventListener('durationchange', () => timeStore.set({ position: a.currentTime, duration: this.duration() }));
-    a.addEventListener('timeupdate', () => {
+    on('durationchange', () => timeStore.set({ position: a.currentTime, duration: this.duration() }));
+    on('timeupdate', () => {
       timeStore.set({ position: a.currentTime, duration: this.duration() });
       if (!this.historyLogged && a.currentTime > 30) this.logHistory();
       this.updatePositionState();
     });
-    a.addEventListener('ended', () => this.onEnded());
-    a.addEventListener('error', () => this.onError());
+    on('ended', () => this.onEnded());
+    on('error', () => this.onError());
   }
 
   private duration() {
@@ -166,7 +198,7 @@ class Player {
     const t = this.current;
     if (!t) return;
     this.historyLogged = true;
-    void addHistory(t.id);
+    void addHistory(t.id, t);
   }
 
   private async resolveUrl(track: Track): Promise<string> {
@@ -179,6 +211,26 @@ class Player {
     const source = getSource(stored.sourceId);
     if (!source) throw new Error('The source of this song is disabled or removed');
     return source.getStreamUrl(stored);
+  }
+
+  /** Plays through `el` from now on; the other element is stopped and emptied. */
+  private useElement(el: HTMLAudioElement) {
+    if (el === this.audio) return;
+    const old = this.audio;
+    this.audio = el; // switch first, so the old element's pause / emptied events are ignored
+    old.pause();
+    old.removeAttribute('src');
+    old.load();
+    if (el === this.routed) {
+      try {
+        this.eq.setEnabled(true);
+      } catch (err) {
+        toast(errorText(err));
+        this.audio = this.plain;
+        return;
+      }
+    }
+    this.applyVolume();
   }
 
   private async load(index: number, autoplay: boolean, seekTo?: number) {
@@ -195,10 +247,7 @@ class Player {
       const url = await this.resolveUrl(track);
       if (token !== this.loadToken) return;
       this.pendingSeek = seekTo ?? null;
-      // CORS mode is only needed when audio goes through the equalizer (Web Audio).
-      // Without it, servers that send no CORS headers (many radio stations) still play.
-      if (this.eq.isBuilt) this.audio.crossOrigin = 'anonymous';
-      else this.audio.removeAttribute('crossorigin');
+      this.useElement(settingsStore.get().eqEnabled && eqCanHear(url) ? this.routed : this.plain);
       this.audio.src = url;
       if (autoplay) {
         await this.audio.play().catch((err: DOMException) => {
@@ -211,6 +260,7 @@ class Player {
       }
       this.consecutiveErrors = 0;
       if (autoplay) setTimeout(() => token === this.loadToken && this.warmNext(), 4000);
+      void this.topUpRadio();
     } catch (err) {
       if (token !== this.loadToken) return;
       this.failAndSkip(errorText(err));
@@ -425,8 +475,53 @@ class Player {
 
   /* ───────────── autoplay ("music that keeps going") ───────────── */
 
+  /** The song Up next was last filled for, so one song never asks twice. */
+  private radioFor: string | null = null;
+
+  /** Songs like this one: from its own source when it can tell, else from the first source that can (YouTube Music's radio). */
+  private async similarTo(track: Track): Promise<Track[]> {
+    const own = getSource(track.sourceId);
+    const source = own?.related ? own : getSources().find((x) => x.related);
+    if (!source?.related) return [];
+    return source.related(track).catch(() => [] as Track[]);
+  }
+
+  /**
+   * Up next keeps going like a radio: when a song starts with fewer than three songs after it, similar
+   * songs and artists (YouTube Music's radio for it) are added after them, marked as autoplay. Not while a
+   * repeat mode is on or Autoplay is turned off in Settings.
+   */
+  private async topUpRadio() {
+    const s = this.state;
+    const cur = s.queue[s.index];
+    if (!cur || !settingsStore.get().autoplay || s.repeat !== 'off' || !navigator.onLine) return;
+    if (s.queue.length - s.index - 1 >= 3 || this.radioFor === cur.id) return;
+    this.radioFor = cur.id;
+    this.patch({ suggesting: true });
+    try {
+      const found = await this.similarTo(cur);
+      const now = this.state;
+      if (now.queue[now.index]?.id !== cur.id) return; // moved on meanwhile: that song tops up itself
+      const recent = new Set((await recentHistory(30)).map((h) => h.trackId));
+      const have = new Set(now.queue.map((t) => t.id));
+      const fresh = found.filter((t) => !have.has(t.id) && !t.extra?.blocked);
+      // songs heard lately go last rather than out, so a short radio still fills up
+      const picks = [...fresh.filter((t) => !recent.has(t.id)), ...fresh.filter((t) => recent.has(t.id))]
+        .slice(0, 20)
+        .map((t) => ({ ...t, extra: { ...t.extra, autoplay: true, autoplayFrom: cur.artist } }));
+      if (picks.length) this.patch({ queue: [...now.queue, ...picks] });
+    } finally {
+      this.patch({ suggesting: false });
+    }
+  }
+
   private async appendAutoplay(): Promise<boolean> {
     const s = this.state;
+    // the radio first; your library when there is no connection or nothing similar was found
+    const before = s.queue.length;
+    this.radioFor = null;
+    await this.topUpRadio();
+    if (this.state.queue.length > before) return true;
     const offline = !navigator.onLine;
     const recent = new Set((await recentHistory(40)).map((h) => h.trackId));
     const inQueue = new Set(s.queue.slice(-50).map((t) => t.id));
@@ -544,18 +639,13 @@ class Player {
       }
       if (s.eqEnabled !== lastEnabled) {
         lastEnabled = s.eqEnabled;
-        // Do not build the audio graph until the EQ is actually wanted.
-        if (s.eqEnabled || this.eq.isBuilt) {
-          try {
-            const firstBuild = !this.eq.isBuilt;
-            this.eq.setEnabled(s.eqEnabled);
-            // the current stream was opened without CORS: reopen it so the EQ can hear it
-            if (firstBuild && this.state.index >= 0 && this.audio.src) {
-              void this.load(this.state.index, !this.audio.paused, this.audio.currentTime);
-            }
-          } catch (err) {
-            toast(errorText(err));
-          }
+        // The audio graph is only built when a song the EQ can hear plays (see useElement).
+        // Turning it off just flattens the bands; the song keeps playing on its element.
+        if (this.eq.isBuilt) this.eq.setEnabled(s.eqEnabled);
+        // turned on during a song it can hear (your files, downloads): move that song onto the EQ
+        const src = this.audio.currentSrc || this.audio.src;
+        if (s.eqEnabled && this.audio === this.plain && this.state.index >= 0 && src && eqCanHear(src)) {
+          void this.load(this.state.index, !this.audio.paused, this.audio.currentTime);
         }
       }
     };

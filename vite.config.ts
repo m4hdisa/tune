@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +26,8 @@ function serviceWorker(): Plugin {
         'icons/maskable-512.png',
         'icons/apple-touch-icon.png',
         'brand/tune-logo.svg',
+        // the Browse category pictures, so Search looks right offline too
+        ...readdirSync(fileURLToPath(new URL('./public/categories', import.meta.url))).map((f) => `categories/${f}`),
       ];
       const precache = [...new Set([...staticFiles, ...files])];
       const version = createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12);

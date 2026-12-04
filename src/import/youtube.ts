@@ -10,11 +10,38 @@ import type { TrackMeta } from '../lib/types';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 
+export type YoutubeLink = { kind: 'playlist'; id: string } | { kind: 'videos'; ids: string[] };
+
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * What a pasted YouTube link points at: a playlist (list=…), or plain videos —
+ * `watch_videos?video_ids=a,b,c` (a list of songs with no playlist behind it),
+ * `watch?v=…`, `youtu.be/…`, `shorts/…`.
+ */
+export function parseYoutubeLink(input: string): YoutubeLink | null {
+  const id = parseYoutubePlaylistId(input);
+  if (id) return { kind: 'playlist', id };
+  const s = input.trim();
+  const list = /[?&]video_ids=([^&#\s]+)/.exec(s);
+  if (list) {
+    const ids = [...new Set(decodeURIComponent(list[1]).split(',').map((x) => x.trim()).filter((x) => VIDEO_ID.test(x)))];
+    return ids.length ? { kind: 'videos', ids } : null;
+  }
+  const one = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/)([A-Za-z0-9_-]{11})/.exec(s);
+  return one ? { kind: 'videos', ids: [one[1]] } : null;
+}
+
 export function parseYoutubePlaylistId(input: string): string | null {
   const s = input.trim();
+  // youtube.com/playlist?list=…, watch?v=…&list=…, music.youtube.com/playlist?list=…, youtu.be/…?list=…
   const m = /[?&]list=([A-Za-z0-9_-]{10,})/.exec(s);
   if (m) return m[1];
-  return /^(PL|OL|UU|LL|FL|RD)[A-Za-z0-9_-]{10,}$/.test(s) ? s : null;
+  // music.youtube.com/browse/VL… and our own /yt/playlist/… links
+  const b = /\/(?:browse\/VL|yt\/playlist\/)([A-Za-z0-9_-]{10,})/.exec(s);
+  if (b) return b[1];
+  const bare = s.replace(/^VL/, '');
+  return /^(PL|OL|UU|LL|FL|RD)[A-Za-z0-9_-]{10,}$/.test(bare) ? bare : null;
 }
 
 const JUNK = /\s*[([](?:official(?:\s+music)?\s+(?:video|audio|lyric video|visualizer)|lyrics?|lyric video|audio|video|hd|hq|4k|mv|m\/v|visualizer|remastered)[)\]]/gi;

@@ -1,15 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type React from 'react';
 import { downloadsStore, downloadTracks, removeDownload, toggleLike } from '../lib/library';
 import { getSource } from '../sources/registry';
 import { activeLine, getLyrics, saveManualLyrics } from '../lib/lyrics';
 import { hasPersian } from '../lib/persian';
-import { settingsStore } from '../lib/settings';
+import { settingsStore, updateSettings } from '../lib/settings';
 import { createStore, useStore } from '../lib/store';
 import type { Lyrics, Track } from '../lib/types';
 import { player, playerStore, timeStore, volumeSupported } from '../player/player';
-import { closeSheet, Cover, MenuItem, openSheet, TrackMenu } from './components';
+import { closeSheet, Cover, MenuItem, openSheet, SkeletonRows, TrackMenu } from './components';
+import { LiquidSurface } from './LiquidSurface';
+import { LYRICS_BACKGROUNDS, LyricsBackdrop } from './LyricsBackdrop';
+import { toggleFollow, useIsFollowing } from '../lib/follows';
+import { primaryArtist } from '../lib/taste';
+import { toast } from '../lib/toast';
 import { formatTime, useDisplayArtwork, useMediaQuery } from './hooks';
 import {
+  IconPalette,
+  IconFollow,
+  IconFollowing,
   IconArrowDown,
   IconArrowUp,
   IconCheckCircle,
@@ -22,16 +31,17 @@ import {
   IconEq,
   IconHeart,
   IconHeartFill,
-  IconLyrics,
+  IconLyricsBubble,
+  IconPlaylist,
   IconMoon,
   IconMore,
   IconNext,
   IconPause,
   IconPlay,
   IconPrev,
-  IconQueue,
   IconRepeat,
   IconShuffle,
+  IconRadio,
 } from './icons';
 import { navigate } from './router';
 import { libraryStore } from '../lib/libraryState';
@@ -60,6 +70,34 @@ function useCurrent(): Track | undefined {
 }
 
 /* ───────────────────────── seek bar ───────────────────────── */
+
+/** One line of text that slowly slides back and forth when it is too long to fit (Apple's Now Playing title). */
+function Marquee({ text, className }: { text: string; className: string }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [dist, setDist] = useState(0);
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const measure = () => {
+      const over = Math.max(0, i.scrollWidth - o.clientWidth);
+      setDist(over > 2 ? (getComputedStyle(o).direction === 'rtl' ? over : -over) : 0);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(o);
+    return () => ro.disconnect();
+  }, [text]);
+  const style = dist ? { ['--dist' as string]: `${dist}px`, ['--dur' as string]: `${Math.max(8, Math.abs(dist) / 25 + 6)}s` } : undefined;
+  return (
+    <div ref={outer} className={`${className} marquee ${dist ? 'scrolling' : ''}`} dir="auto" title={text}>
+      <span ref={inner} style={style}>
+        {text}
+      </span>
+    </div>
+  );
+}
 
 function SeekBar({ live }: { live?: boolean }) {
   const { position, duration } = useStore(timeStore);
@@ -233,6 +271,74 @@ function LyricsEditor({ track, initial, onSaved }: { track: Track; initial: stri
   );
 }
 
+/**
+ * A lyric line split into words (Apple Music fills the sung line word by word). Every line is split,
+ * so a line that has just been sung can fade from bright to dim instead of snapping. The fill itself
+ * (--w on each word) is driven frame by frame by LyricsView, not by React.
+ */
+function Words({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\s+)/).map((w, i) =>
+        w.trim() ? (
+          <span key={i} className="lw">
+            {w}
+          </span>
+        ) : (
+          w
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * LRC only times lines, so the words share the line's time by their length. A line is sung in about
+ * 85 ms a letter (never under 1.2 s): when the next line is far away the words still finish on time
+ * instead of crawling through the pause.
+ */
+function useWordFill(box: RefObject<HTMLDivElement | null>, lines: Lyrics['synced'], active: number) {
+  useEffect(() => {
+    if (!lines || active < 0) return;
+    const line = lines[active];
+    const el = box.current?.querySelector<HTMLElement>(`[data-line="${active}"]`);
+    const words = el ? [...el.querySelectorAll<HTMLElement>('.lw')] : [];
+    if (!words.length) return;
+    const lens = words.map((w) => (w.textContent ?? '').length);
+    const total = lens.reduce((a, b) => a + b, 0) || 1;
+    const gap = (lines[active + 1]?.time ?? line.time + 6) - line.time;
+    const span = Math.max(0.4, Math.min(gap, Math.max(1.2, total * 0.085)));
+
+    // the audio reports its time only every ~250 ms: between reports, count on from the last one
+    let base = { pos: timeStore.get().position, at: performance.now() };
+    const unsub = timeStore.subscribe(() => {
+      base = { pos: timeStore.get().position, at: performance.now() };
+    });
+    let raf = 0;
+    const frame = () => {
+      const playing = playerStore.get().playing;
+      const pos = base.pos + (playing ? Math.min(0.6, (performance.now() - base.at) / 1000) : 0);
+      const progress = Math.min(1, Math.max(0, (pos - line.time) / span));
+      let done = 0;
+      words.forEach((w, i) => {
+        const start = done / total;
+        done += lens[i];
+        const end = done / total;
+        const p = Math.min(1, Math.max(0, (progress - start) / (end - start || 1)));
+        w.style.setProperty('--w', p.toFixed(3));
+      });
+      if (progress < 1 || playing) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      unsub();
+      // a line that is left behind counts as sung
+      words.forEach((w) => w.style.setProperty('--w', '1'));
+    };
+  }, [box, lines, active]);
+}
+
 export function LyricsView({ track }: { track: Track }) {
   const [lyrics, setLyrics] = useState<(Lyrics & { manual?: boolean; source?: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,6 +366,7 @@ export function LyricsView({ track }: { track: Track }) {
 
   const lines = lyrics?.synced ?? null;
   const active = lines ? activeLine(lines, position) : -1;
+  useWordFill(box, lines, active);
 
   useEffect(() => {
     if (active < 0 || Date.now() - userScrollAt.current < 3500) return;
@@ -289,7 +396,14 @@ export function LyricsView({ track }: { track: Track }) {
 
   if (live) return <div className="lyrics-msg">Lyrics aren't available for live radio.</div>;
   if (error) return <div className="lyrics-msg">Couldn't load lyrics. {navigator.onLine ? error : 'You are offline.'}</div>;
-  if (!lyrics) return <div className="lyrics-msg">Looking for lyrics… <span className="spinner" /></div>;
+  if (!lyrics)
+    return (
+      <div className="lyrics-skeleton" aria-label="Looking for lyrics">
+        {[78, 56, 88, 64, 40, 82, 70].map((w, i) => (
+          <span key={i} className="skeleton-line" style={{ width: `${w}%`, ['--i' as string]: i }} />
+        ))}
+      </div>
+    );
   if (lyrics.instrumental) return <div className="lyrics-msg">♪ Instrumental ♪</div>;
   if (!lyrics.found) {
     return (
@@ -347,7 +461,7 @@ export function LyricsView({ track }: { track: Track }) {
             }}
           >
             {l.text ? (
-              l.text
+              <Words text={l.text} />
             ) : (
               <span className="interlude" aria-label="Instrumental">
                 <i />
@@ -367,11 +481,21 @@ export function LyricsView({ track }: { track: Track }) {
 
 /* ───────────────────────── queue ───────────────────────── */
 
-export function QueueView() {
-  const { queue, index, context } = useStore(playerStore);
+export function QueueView({ modes }: { modes?: boolean }) {
+  const { queue, index, context, shuffle, repeat, suggesting } = useStore(playerStore);
   const upcoming = queue.slice(index + 1);
   return (
     <div className="queue">
+      {modes && (
+        <div className="queue-modes">
+          <button className={`mode-pill ${shuffle ? 'on' : ''}`} aria-pressed={shuffle} onClick={() => player.toggleShuffle()}>
+            <IconShuffle size={18} /> Shuffle
+          </button>
+          <button className={`mode-pill ${repeat !== 'off' ? 'on' : ''}`} aria-pressed={repeat !== 'off'} onClick={() => player.cycleRepeat()}>
+            <IconRepeat size={18} /> {repeat === 'one' ? 'Repeat one' : 'Repeat'}
+          </button>
+        </div>
+      )}
       {queue[index] && (
         <>
           <div className="queue-label">Now playing{context ? ` · ${context}` : ''}</div>
@@ -386,12 +510,28 @@ export function QueueView() {
           </button>
         )}
       </div>
-      {upcoming.map((t, k) => (
-        <QueueRow key={`${t.id}-${index + 1 + k}`} track={t} i={index + 1 + k} />
-      ))}
-      {!upcoming.length && (
+      {upcoming.map((t, k) => {
+        // the first suggested song opens the "Autoplay" part of the list
+        const startsAutoplay = !!t.extra?.autoplay && (k === 0 || !upcoming[k - 1].extra?.autoplay);
+        return (
+          <Fragment key={`${t.id}-${index + 1 + k}`}>
+            {startsAutoplay && (
+              <div className="queue-label autoplay-label">
+                <IconRadio size={14} /> Autoplay · similar to {String(t.extra?.autoplayFrom ?? queue[index]?.artist ?? 'this song')}
+              </div>
+            )}
+            <QueueRow track={t} i={index + 1 + k} />
+          </Fragment>
+        );
+      })}
+      {suggesting && <SkeletonRows count={3} />}
+      {!upcoming.length && !suggesting && (
         <div className="dim small" style={{ padding: '8px 4px' }}>
-          {settingsStore.get().autoplay ? 'Autoplay will continue with songs from your library.' : 'Nothing queued.'}
+          {settingsStore.get().autoplay
+            ? repeat !== 'off'
+              ? 'Repeat is on, so nothing is added after this song.'
+              : 'Similar songs and artists play next.'
+            : 'Nothing queued. Turn on Autoplay in Settings to keep the music going.'}
         </div>
       )}
     </div>
@@ -466,24 +606,38 @@ export function PlayButton({ size = 64 }: { size?: number }) {
       aria-label={playing ? 'Pause' : 'Play'}
       onClick={() => player.toggle()}
     >
-      {playing ? <IconPause size={size * 0.42} /> : <IconPlay size={size * 0.42} style={{ marginLeft: size * 0.04 }} />}
+      {playing ? <IconPause size={size * 0.56} /> : <IconPlay size={size * 0.56} style={{ marginLeft: size * 0.04 }} />}
     </button>
   );
 }
 
-function Controls() {
+function Controls({ modes = true }: { modes?: boolean }) {
   const { shuffle, repeat } = useStore(playerStore);
+  if (!modes) {
+    // phone: just the three transport buttons, like Apple Music. Shuffle and repeat live in Up next
+    return (
+      <div className="controls transport">
+        <button className="icon-btn big" aria-label="Previous" onClick={() => player.prev()}>
+          <IconPrev size={42} />
+        </button>
+        <PlayButton size={84} />
+        <button className="icon-btn big" aria-label="Next" onClick={() => void player.next()}>
+          <IconNext size={42} />
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="controls">
       <button className={`icon-btn ${shuffle ? 'active' : ''}`} aria-label="Shuffle" aria-pressed={shuffle} onClick={() => player.toggleShuffle()}>
         <IconShuffle size={20} />
       </button>
       <button className="icon-btn big" aria-label="Previous" onClick={() => player.prev()}>
-        <IconPrev size={30} />
+        <IconPrev size={40} />
       </button>
-      <PlayButton size={72} />
+      <PlayButton size={76} />
       <button className="icon-btn big" aria-label="Next" onClick={() => void player.next()}>
-        <IconNext size={30} />
+        <IconNext size={40} />
       </button>
       <button
         className={`icon-btn ${repeat !== 'off' ? 'active' : ''}`}
@@ -505,6 +659,9 @@ export function NowPlaying() {
   const playing = useStore(playerStore, (s) => s.playing);
   const context = useStore(playerStore, (s) => s.context);
   const style = useStore(settingsStore, (s) => s.playerStyle);
+  const lyricsBg = useStore(settingsStore, (s) => s.lyricsBackground ?? 'fluid');
+  const swipe = useRef<{ y: number } | null>(null);
+  const lastFlip = useRef(0);
   const wide = useMediaQuery('(min-width: 900px)');
   const art = useDisplayArtwork(track);
 
@@ -516,24 +673,51 @@ export function NowPlaying() {
 
   const live = !!track.extra?.live;
   const setView = (v: View) => nowPlayingStore.set((s) => ({ ...s, view: s.view === v && !wide ? 'player' : v }));
+
+  // phones: scroll / swipe up on the player brings up Up Next; scrolling back past the top of the list returns
+  const listAtTop = () => (document.querySelector('.np-side-body')?.scrollTop ?? 0) <= 0;
+  const flip = (to: View) => {
+    if (Date.now() - lastFlip.current < 700) return;
+    lastFlip.current = Date.now();
+    nowPlayingStore.set((s) => ({ ...s, view: to }));
+  };
+  const onPlayerWheel = (e: React.WheelEvent) => {
+    if (view === 'player' && e.deltaY > 20) flip('queue');
+    else if (view === 'queue' && e.deltaY < -20 && listAtTop()) flip('player');
+  };
+  const onPlayerTouchStart = (e: React.TouchEvent) => {
+    // sliders (seek, volume) keep their own drags
+    swipe.current = (e.target as HTMLElement).closest('input, .lyrics') ? null : { y: e.touches[0].clientY };
+  };
+  const onPlayerTouchEnd = (e: React.TouchEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start) return;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (view === 'player' && dy < -60) flip('queue');
+    else if (view === 'queue' && dy > 80 && listAtTop()) flip('player');
+  };
   // live radio has no lyrics: the side panel opens on the station list instead
   const sideView: View = wide ? (view === 'player' ? (live ? 'queue' : 'lyrics') : view) : view;
+  // phones: the cover runs edge to edge behind the top bar and melts into the blurred background
+  const fullArt = !wide && view === 'player' && style !== 'vinyl' && !!art;
 
   const playerColumn = (
     <div className="np-player">
-      <div className="np-art">{style === 'vinyl' ? <Vinyl track={track} playing={playing} /> : <ClassicArt track={track} playing={playing} />}</div>
+      <div className="np-art">{fullArt ? null : style === 'vinyl' ? <Vinyl track={track} playing={playing} /> : <ClassicArt track={track} playing={playing} />}</div>
       <div className="np-info">
         <div className="np-titles">
-          <div className="np-title" dir="auto">{track.title}</div>
-          <div className="np-artist" dir="auto">{track.artist}</div>
+          <Marquee className="np-title" text={track.title} />
+          <Marquee className="np-artist" text={track.artist} />
         </div>
-        <DownloadButton track={track} />
-        <button className={`icon-btn ${track.liked ? 'active' : ''}`} aria-label="Like" onClick={() => void toggleLike(track)}>
-          {track.liked ? <IconHeartFill size={24} /> : <IconHeart size={24} />}
+        {wide && <DownloadButton track={track} />}
+        <FollowArtistButton track={track} />
+        <button className={`icon-btn np-round ${track.liked ? 'active' : ''}`} aria-label="Like" aria-pressed={!!track.liked} onClick={() => void toggleLike(track)}>
+          {track.liked ? <IconHeartFill size={20} /> : <IconHeart size={20} />}
         </button>
       </div>
       <SeekBar live={live} />
-      <Controls />
+      <Controls modes={wide} />
       {wide ? (
         <div className="np-actions">
           <VolumeBar />
@@ -575,11 +759,11 @@ export function NowPlaying() {
 
   const bottomBar = (
     <div className="np-bottom">
-      <button className={`icon-btn ${sideView === 'lyrics' ? 'active' : ''}`} aria-label="Lyrics" onClick={() => setView('lyrics')}>
-        <IconLyrics size={20} />
+      <button className={`icon-btn ${sideView === 'lyrics' ? 'active' : ''}`} aria-label="Lyrics" aria-pressed={sideView === 'lyrics'} onClick={() => setView('lyrics')}>
+        <IconLyricsBubble size={22} />
       </button>
       <button className="icon-btn" aria-label="Sleep timer" onClick={() => openSheet(<SleepMenu />, 'Sleep timer')}>
-        <IconMoon size={20} />
+        <IconMoon size={22} />
         <SleepBadge />
       </button>
       <button
@@ -590,28 +774,35 @@ export function NowPlaying() {
           setTimeout(() => navigate('/settings/eq'), 50);
         }}
       >
-        <IconEq size={20} />
+        <IconEq size={22} />
       </button>
-      <button className={`icon-btn ${sideView === 'queue' ? 'active' : ''}`} aria-label="Queue" onClick={() => setView('queue')}>
-        <IconQueue size={20} />
+      <button className={`icon-btn ${sideView === 'queue' ? 'active' : ''}`} aria-label="Queue" aria-pressed={sideView === 'queue'} onClick={() => setView('queue')}>
+        <IconPlaylist size={22} />
       </button>
     </div>
   );
 
   return (
-    <div className={`now-playing ${wide ? 'wide' : ''}`} role="dialog" aria-label="Now playing">
+    <div className={`now-playing ${wide ? 'wide' : ''} ${fullArt ? 'full-art' : ''}`} role="dialog" aria-label="Now playing">
       <div className="np-bg" style={art ? { backgroundImage: `url("${art}")` } : undefined} />
+      {!wide && view === 'lyrics' && <LyricsBackdrop art={art} style={lyricsBg} />}
+      {fullArt && <div className="np-reflect" style={{ backgroundImage: `url("${art}")` }} aria-hidden="true" />}
+      {fullArt && (
+        <div className={`np-hero ${playing ? 'playing' : ''}`} style={{ backgroundImage: `url("${art}")` }} aria-hidden="true">
+          <div className="blur-veil" />
+        </div>
+      )}
       {!wide && <button className="np-grabber" aria-label="Close player" onClick={closeNowPlaying} />}
       <div className="np-top">
-        <button className="icon-btn" aria-label="Close player" onClick={closeNowPlaying}>
-          <IconChevronDown size={26} />
+        <button className="icon-btn np-round" aria-label="Close player" onClick={closeNowPlaying}>
+          <IconChevronDown size={20} />
         </button>
         <div className="np-context">
           <span className="np-context-label">Playing from</span>
           <span className="np-context-name" dir="auto">{context || 'Your library'}</span>
         </div>
-        <button className="icon-btn" aria-label="More" onClick={() => openSheet(<TrackMenu track={track} />, track.title)}>
-          <IconMore size={22} />
+        <button className="icon-btn np-round" aria-label="More" onClick={() => openSheet(<TrackMenu track={track} />, track.title)}>
+          <IconMore size={20} />
         </button>
       </div>
 
@@ -621,7 +812,7 @@ export function NowPlaying() {
           <div className="np-right">{sidePanel}</div>
         </div>
       ) : (
-        <div className="np-mobile">
+        <div className="np-mobile" onWheel={onPlayerWheel} onTouchStart={onPlayerTouchStart} onTouchEnd={onPlayerTouchEnd}>
           {view === 'player' && playerColumn}
           {view !== 'player' && (
             <div className="np-side">
@@ -631,16 +822,59 @@ export function NowPlaying() {
                   <div className="track-title" dir="auto">{track.title}</div>
                   <div className="track-sub" dir="auto">{track.artist}</div>
                 </div>
-                <PlayButton size={44} />
+                {view === 'queue' && <PlayButton size={44} />}
+                {view === 'lyrics' && (
+                  <button
+                    className="icon-btn np-round lbg-switch"
+                    aria-label={`Lyrics background: ${LYRICS_BACKGROUNDS.find((b) => b.value === lyricsBg)?.label}. Change`}
+                    title="Change background"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const i = LYRICS_BACKGROUNDS.findIndex((b) => b.value === lyricsBg);
+                      const next = LYRICS_BACKGROUNDS[(i + 1) % LYRICS_BACKGROUNDS.length];
+                      updateSettings({ lyricsBackground: next.value });
+                      toast(`Background: ${next.label}`, undefined, 1400);
+                    }}
+                  >
+                    <IconPalette size={18} />
+                  </button>
+                )}
               </div>
-              <div className="np-side-body">{view === 'queue' ? <QueueView /> : <LyricsView track={track} />}</div>
-              {view === 'lyrics' && <SeekBar live={!!track.extra?.live} />}
+              <div className="np-side-body">{view === 'queue' ? <QueueView modes /> : <LyricsView track={track} />}</div>
+              {view === 'lyrics' && (
+                <div className="np-lyrics-controls">
+                  <SeekBar live={!!track.extra?.live} />
+                  <Controls />
+                </div>
+              )}
             </div>
           )}
           {bottomBar}
         </div>
       )}
     </div>
+  );
+}
+
+/** Follow / unfollow the playing song's artist (their YouTube channel), right from the player. */
+function FollowArtistButton({ track }: { track: Track }) {
+  const channelId = typeof track.extra?.channelId === 'string' && track.extra.channelId.startsWith('UC') ? track.extra.channelId : null;
+  const following = useIsFollowing(channelId, primaryArtist(track.artist) || track.artist);
+  if (!channelId) return null;
+  const name = primaryArtist(track.artist) || track.artist;
+  return (
+    <button
+      className={`icon-btn np-round ${following ? 'active' : ''}`}
+      aria-label={following ? `Unfollow ${name}` : `Follow ${name}`}
+      aria-pressed={following}
+      title={following ? `Following ${name}` : `Follow ${name}`}
+      onClick={() => {
+        const now = toggleFollow({ id: channelId, name });
+        toast(now ? `Following ${name}` : `Unfollowed ${name}`);
+      }}
+    >
+      {following ? <IconFollowing size={19} /> : <IconFollow size={19} />}
+    </button>
   );
 }
 
@@ -653,94 +887,112 @@ export function MiniPlayer() {
   if (!track) return null;
   if (wide) return <PlayerBar track={track} />;
   return (
+    <LiquidSurface radius={999} className="lg-mini">
     <div className="mini-player">
-      <div className="mini-progress" style={{ width: `${duration ? (position / duration) * 100 : 0}%` }} />
       <button className="mini-main" onClick={() => openNowPlaying()}>
-        <Cover track={track} size={42} radius={6} />
+        <Cover track={track} size={44} radius={10} />
         <div className="track-text">
           <div className="track-title" dir="auto">{track.title}</div>
           <div className="track-sub" dir="auto">{track.artist}</div>
         </div>
       </button>
-      <button className="icon-btn" aria-label="Like" onClick={() => void toggleLike(track)}>
-        {track.liked ? <IconHeartFill size={20} className="liked-mark" /> : <IconHeart size={20} />}
-      </button>
       <PlayButton size={40} />
-      <button className="icon-btn" aria-label="Next" onClick={() => void player.next()}>
-        <IconNext size={22} />
+      <button className="icon-btn mini-next" aria-label="Next" onClick={() => void player.next()}>
+        <IconNext size={26} />
       </button>
+      <div className="mini-progress" style={{ width: `${duration ? (position / duration) * 100 : 0}%` }} aria-hidden />
     </div>
+    </LiquidSurface>
   );
 }
 
-/* ───────────────────────── desktop player bar (Figma: black gradient, centered controls) ───────────────────────── */
+/* ───────────────────────── desktop player bar (Apple Music "LCD": controls · song panel · volume) ───────────────────────── */
 
 function PlayerBar({ track }: { track: Track }) {
   const { playing, loading, shuffle, repeat } = useStore(playerStore);
   const { position, duration } = useStore(timeStore);
+  const view = useStore(nowPlayingStore, (s) => (s.open ? s.view : null));
   const live = !!track.extra?.live;
+  const pct = duration ? (position / duration) * 100 : 0;
   return (
     <div className="player-bar">
-      <button className="bar-track" onClick={() => openNowPlaying()}>
-        <span className="bar-cover">
-          <Cover track={track} size={48} radius={10} />
-        </span>
-        <span className="bar-text">
-          <span className="bar-title" dir="auto">{track.title}</span>
-          <span className="bar-artist" dir="auto">{track.artist}</span>
-        </span>
-      </button>
+      <div className="bar-progress">
+        {live ? (
+          <span>
+            <span className="live-pill">LIVE</span>
+          </span>
+        ) : (
+          <input
+            className="bar-seek"
+            type="range"
+            min={0}
+            max={duration || 1}
+            step={0.5}
+            value={position}
+            aria-label="Seek"
+            title={`${formatTime(position)} / ${formatTime(duration)}`}
+            style={{ ['--pct' as string]: `${pct}%` }}
+            onChange={(e) => player.seek(Number(e.target.value))}
+          />
+        )}
+      </div>
+      <div className="bar-controls">
+        <button className={`bar-icon small ${shuffle ? 'active' : ''}`} aria-label="Shuffle" aria-pressed={shuffle} onClick={() => player.toggleShuffle()}>
+          <IconShuffle size={17} />
+        </button>
+        <button className="bar-icon" aria-label="Previous" onClick={() => player.prev()}>
+          <IconPrev size={24} />
+        </button>
+        <button className={`bar-play ${loading ? 'loading' : ''}`} aria-label={playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>
+          {playing ? <IconPause size={26} /> : <IconPlay size={26} style={{ marginLeft: 2 }} />}
+        </button>
+        <button className="bar-icon" aria-label="Next" onClick={() => void player.next()}>
+          <IconNext size={24} />
+        </button>
+        <button className={`bar-icon small ${repeat !== 'off' ? 'active' : ''}`} aria-label={`Repeat ${repeat}`} onClick={() => player.cycleRepeat()}>
+          <IconRepeat size={17} />
+          {repeat === 'one' && <span className="repeat-one">1</span>}
+        </button>
+      </div>
 
-      <div className="bar-center">
-        <div className="bar-controls">
-          <button className={`bar-icon small ${shuffle ? 'active' : ''}`} aria-label="Shuffle" aria-pressed={shuffle} onClick={() => player.toggleShuffle()}>
-            <IconShuffle size={18} />
-          </button>
-          <button className="bar-icon" aria-label="Previous" onClick={() => player.prev()}>
-            <IconPrev size={22} />
-          </button>
-          <button className={`bar-play ${loading ? 'loading' : ''}`} aria-label={playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>
-            {playing ? <IconPause size={20} /> : <IconPlay size={20} style={{ marginLeft: 2 }} />}
-          </button>
-          <button className="bar-icon" aria-label="Next" onClick={() => void player.next()}>
-            <IconNext size={22} />
-          </button>
-          <button className={`bar-icon small ${repeat !== 'off' ? 'active' : ''}`} aria-label={`Repeat ${repeat}`} onClick={() => player.cycleRepeat()}>
-            <IconRepeat size={18} />
-            {repeat === 'one' && <span className="repeat-one">1</span>}
-          </button>
-        </div>
-        <div className="bar-progress">
-          <span className="bar-time">{formatTime(position)}</span>
-          {live ? (
-            <span className="bar-live-line" />
-          ) : (
-            <input
-              className="bar-seek"
-              type="range"
-              min={0}
-              max={duration || 1}
-              step={0.5}
-              value={position}
-              aria-label="Seek"
-              style={{ ['--pct' as string]: `${duration ? (position / duration) * 100 : 0}%` }}
-              onChange={(e) => player.seek(Number(e.target.value))}
-            />
-          )}
-          <span className="bar-time">{live ? <span className="live-pill">LIVE</span> : formatTime(duration)}</span>
-        </div>
+      <div className="lcd">
+        <button className="lcd-cover" aria-label="Open player" onClick={() => openNowPlaying()}>
+          <Cover track={track} size={44} radius={5} />
+        </button>
+        <button className="lcd-text" onClick={() => openNowPlaying()}>
+          <span className="lcd-title" dir="auto">{track.title}</span>
+          <span className="lcd-sub" dir="auto">
+            {track.artist}
+            {track.album ? ` — ${track.album}` : ''}
+          </span>
+        </button>
+        <button className={`bar-icon small lcd-like ${track.liked ? 'active' : ''}`} aria-label="Like" onClick={() => void toggleLike(track)}>
+          {track.liked ? <IconHeartFill size={16} /> : <IconHeart size={16} />}
+        </button>
+        <button className="bar-icon small" aria-label="More" onClick={() => openSheet(<TrackMenu track={track} />, track.title)}>
+          <IconMore size={18} />
+        </button>
       </div>
 
       <div className="bar-right">
-        <button className={`bar-icon small ${track.liked ? 'active' : ''}`} aria-label="Like" onClick={() => void toggleLike(track)}>
-          {track.liked ? <IconHeartFill size={18} className="liked-mark" /> : <IconHeart size={18} />}
-        </button>
         <VolumeBar compact />
-        <button className="bar-icon small" aria-label="Open player" onClick={() => openNowPlaying()}>
-          <IconChevronDown size={18} style={{ transform: 'rotate(180deg)' }} />
+        <button
+          className={`bar-icon small ${view === 'lyrics' ? 'active' : ''}`}
+          aria-label="Lyrics"
+          title="Lyrics"
+          onClick={() => (view === 'lyrics' ? closeNowPlaying() : openNowPlaying('lyrics'))}
+        >
+          <IconLyricsBubble size={18} />
+        </button>
+        <button
+          className={`bar-icon small ${view === 'queue' ? 'active' : ''}`}
+          aria-label="Up next"
+          title="Up next"
+          onClick={() => (view === 'queue' ? closeNowPlaying() : openNowPlaying('queue'))}
+        >
+          <IconPlaylist size={18} />
         </button>
       </div>
     </div>
   );
 }
-

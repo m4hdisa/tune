@@ -35,9 +35,12 @@ export async function kvSet(key: string, value: unknown) {
   await (await db()).put('kv', value, key);
 }
 
-export async function addHistory(trackId: string) {
+export async function addHistory(trackId: string, track?: Track) {
   const d = await db();
-  await d.add('history', { trackId, playedAt: Date.now() });
+  const entry = { trackId, playedAt: Date.now(), track };
+  await d.add('history', entry);
+  // the live taste (Home, Remix) listens for this instead of re-reading the whole history
+  window.dispatchEvent(new CustomEvent('tune:history', { detail: entry }));
   // keep history bounded
   const count = await d.count('history');
   if (count > 2000) {

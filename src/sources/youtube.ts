@@ -3,7 +3,7 @@ import { errorText } from '../lib/toast';
 import { bestMatch } from '../lib/match';
 import { isCapacitorApp } from '../lib/platform';
 import type { SearchEntity, Track, TrackMeta } from '../lib/types';
-import type { MusicSource, SourceKindInfo } from './types';
+import type { BrowseShelf, MusicSource, SourceKindInfo } from './types';
 import { nativeGetBlob, ytRequest } from './yt/transport';
 
 /**
@@ -659,16 +659,73 @@ const streamCache = new Map<string, StreamEntry>();
 const STREAM_TTL = 3.5 * 60 * 60 * 1000; // googlevideo urls live ~6h
 const HLS_TTL = 30 * 60 * 1000;
 
+/*
+ * Visitor id. A `player` request with no visitorData looks like a fresh anonymous bot, and YouTube
+ * answers every client with LOGIN_REQUIRED ("Sign in to confirm you're not a bot"), more so from
+ * datacenter / VPN addresses. With the visitorData YouTube itself hands out, the same requests come
+ * back OK (measured 2026-12-04: 3 clients × 2 videos, all LOGIN_REQUIRED without, all OK with).
+ * It is kept on the device and replaced when YouTube starts refusing it.
+ */
+const VISITOR_KEY = 'yt:visitor';
+const VISITOR_TTL = 3 * 24 * 3600 * 1000;
+let visitorPromise: Promise<string | null> | null = null;
+
+function savedVisitor(): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(VISITOR_KEY) || 'null') as { id: string; at: number } | null;
+    return v && typeof v.id === 'string' && Date.now() - v.at < VISITOR_TTL ? v.id : null;
+  } catch {
+    return null;
+  }
+}
+
+function visitorData(fresh = false): Promise<string | null> {
+  if (!fresh) {
+    const saved = savedVisitor();
+    if (saved) return Promise.resolve(saved);
+    if (visitorPromise) return visitorPromise;
+  }
+  visitorPromise = ytRequest<Json>('browse', { context: { client: WEB_CLIENT }, browseId: 'FEwhat_to_watch' })
+    .then((j) => {
+      const id = j?.responseContext?.visitorData;
+      if (typeof id !== 'string' || !id) return null;
+      localStorage.setItem(VISITOR_KEY, JSON.stringify({ id, at: Date.now() }));
+      return id;
+    })
+    .catch(() => null)
+    .finally(() => {
+      visitorPromise = null;
+    });
+  return visitorPromise;
+}
+
 async function resolveStream(videoId: string): Promise<string> {
   const hit = streamCache.get(videoId);
   if (hit && hit.expires > Date.now()) return hit.url;
+  try {
+    return await resolveStreamOnce(videoId, await visitorData());
+  } catch (e) {
+    // still "not a bot?": the visitor id has gone stale (or there was none yet) — get a new one, try once more
+    if (!/LOGIN_REQUIRED/.test(errorText(e))) throw e;
+    const fresh = await visitorData(true);
+    try {
+      return await resolveStreamOnce(videoId, fresh);
+    } catch (again) {
+      if (/LOGIN_REQUIRED/.test(errorText(again))) {
+        throw new Error("YouTube wants to check this connection isn't a bot. Try again in a minute (VPNs and servers trigger this more often).");
+      }
+      throw again;
+    }
+  }
+}
 
+async function resolveStreamOnce(videoId: string, visitor: string | null): Promise<string> {
   const why: string[] = [];
   for (const tier of TIERS) {
     let j: Json;
     try {
       j = await ytRequest<Json>('player', {
-        context: { client: tier.client },
+        context: { client: visitor ? { ...tier.client, visitorData: visitor } : tier.client },
         videoId,
         contentCheckOk: true,
         racyCheckOk: true,
@@ -721,6 +778,8 @@ export interface YtListing {
   description?: string;
   artwork?: string;
   tracks: Track[];
+  /** Channel pages of music artists: their YouTube Music sections (top songs, albums, …). */
+  shelves?: YtArtistShelf[];
 }
 
 function findContinuation(root: Json): string | null {
@@ -757,7 +816,7 @@ async function appendContinuations(root: Json, out: Track[], sid: string, artist
 }
 
 /** A YouTube playlist (browse with the `VL`-prefixed id). */
-export async function fetchYtPlaylist(playlistId: string, sourceId = 'youtube'): Promise<YtListing> {
+export async function fetchYtPlaylist(playlistId: string, sourceId = 'youtube', morePages = 4): Promise<YtListing> {
   const id = playlistId.replace(/^VL/, '');
   const j = await ytRequest<Json>('browse', { context: { client: WEB_CLIENT }, browseId: `VL${id}` });
   const metas: Json[] = [];
@@ -767,7 +826,7 @@ export async function fetchYtPlaylist(playlistId: string, sourceId = 'youtube'):
   const meta = metas[0];
   let tracks = lockupTracks(j, sourceId, '');
   if (tracks.length) {
-    await appendContinuations(j, tracks, sourceId, '');
+    if (morePages > 0) await appendContinuations(j, tracks, sourceId, '', morePages);
   } else {
     // The www page lists nothing when every video in it is "unavailable"
     // ("11 unavailable videos are hidden", measured 2026-12-03) — the
@@ -823,6 +882,8 @@ export async function fetchYtChannel(channelId: string, sourceId = 'youtube'): P
   const titleOf = (m: Json | undefined) => (typeof m?.title === 'string' ? m.title : '');
 
   let id = channelId;
+  // the YouTube Music sections load alongside the channel page
+  const musicShelves = fetchYtArtistShelves(channelId, sourceId).catch(() => [] as YtArtistShelf[]);
   let page = await readHome(id);
   // Auto-generated "- Topic" pages (what the YTMusic artists filter returns)
   // are nearly empty — one lockup for Rick Astley, measured 2026-12-02 — but
@@ -854,12 +915,141 @@ export async function fetchYtChannel(channelId: string, sourceId = 'youtube'): P
     tracks = retry.tracks;
   }
 
+  let shelves = await musicShelves;
+  if (!shelves.length && id !== channelId) shelves = await fetchYtArtistShelves(id, sourceId).catch(() => []);
+  const name = artist.replace(/\s*-\s*Topic$/i, '');
+  for (const sh of shelves) for (const t of sh.tracks ?? []) if (!t.artist || t.artist === 'Unknown artist') t.artist = name;
+
   return {
     title: artist || 'Artist',
     description: typeof page.meta?.description === 'string' ? page.meta.description : undefined,
     artwork: lastThumb(page.micro?.thumbnail?.thumbnails),
     tracks,
+    shelves,
   };
+}
+
+/* ───────────────────────── artist page (YouTube Music shelves) ───────────────────────── */
+
+export type YtArtistShelfKind = 'songs' | 'albums' | 'singles' | 'videos' | 'playlists' | 'artists';
+
+export interface YtArtistShelf {
+  title: string;
+  kind: YtArtistShelfKind;
+  tracks?: Track[];
+  entities?: SearchEntity[];
+  /** Route of the full list ("See all"), when YouTube Music has one we can open. */
+  morePath?: string;
+}
+
+/** Which kind of shelf a YouTube Music artist-page title is (titles measured 2026-12-04, English UI). */
+function shelfKind(title: string, sample: Json | undefined): YtArtistShelfKind | null {
+  const t = title.toLowerCase();
+  if (/^(top )?songs$/.test(t)) return 'songs';
+  if (t === 'albums') return 'albums';
+  if (t.startsWith('singles')) return 'singles';
+  if (t === 'videos' || t.startsWith('live')) return 'videos';
+  if (t.startsWith('fans might') || t.startsWith('similar')) return 'artists';
+  if (t.startsWith('featured on') || t.startsWith('playlists')) return 'playlists';
+  // unknown title: tell by what is in it
+  const r = sample?.musicTwoRowItemRenderer;
+  if (!r) return sample?.musicResponsiveListItemRenderer ? 'songs' : null;
+  const nav = r.navigationEndpoint?.browseEndpoint?.browseId;
+  if (typeof nav === 'string' && nav.startsWith('UC')) return 'artists';
+  if (typeof nav === 'string' && nav.startsWith('VL')) return 'playlists';
+  if (typeof nav === 'string' && nav.startsWith('MPRE')) return 'albums';
+  if (r.navigationEndpoint?.watchEndpoint?.videoId) return 'videos';
+  return null;
+}
+
+/** "VLPL…" / "VLOLAK…" / "UC…" → in-app route. */
+function routeFor(browseId: string | undefined | null): string | undefined {
+  if (!browseId) return undefined;
+  if (browseId.startsWith('VL')) return `/yt/playlist/${browseId.slice(2)}`;
+  if (browseId.startsWith('UC')) return `/yt/channel/${browseId}`;
+  return undefined;
+}
+
+/** A card of a carousel (album, single, video, playlist, artist). */
+function twoRowArt(r: Json): string | undefined {
+  return lastThumb(r?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails);
+}
+
+function twoRowPlay(r: Json): Json | null {
+  return r?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint ?? null;
+}
+
+function twoRowVideo(r: Json, sid: string, artist: string): Track | null {
+  const videoId = r?.navigationEndpoint?.watchEndpoint?.videoId ?? twoRowPlay(r)?.watchEndpoint?.videoId;
+  const title = text(r?.title)?.trim();
+  if (typeof videoId !== 'string' || !title) return null;
+  const sub = (r?.subtitle?.runs ?? []) as Json[];
+  const by = sub.find((x) => String(x?.navigationEndpoint?.browseEndpoint?.browseId ?? '').startsWith('UC'));
+  const viewsRun = sub.map((x) => String(x?.text ?? '')).find((x) => /views?$/i.test(x));
+  return {
+    id: `${sid}:${videoId}`,
+    sourceId: sid,
+    sourceTrackId: videoId,
+    title,
+    artist: String(by?.text ?? sub[0]?.text ?? artist ?? '').replace(/\s*-\s*Topic$/i, '').trim() || artist || 'Unknown artist',
+    artworkKey: thumb(videoId),
+    offline: false,
+    addedAt: Date.now(),
+    extra: {
+      ytVideoId: videoId,
+      channelId: by?.navigationEndpoint?.browseEndpoint?.browseId ?? null,
+      popularity: views(viewsRun),
+      video: true,
+    },
+  };
+}
+
+function twoRowEntity(r: Json, kind: YtArtistShelfKind, sid: string): SearchEntity | null {
+  const title = text(r?.title)?.trim();
+  if (!title) return null;
+  const nav = r?.navigationEndpoint?.browseEndpoint?.browseId as string | undefined;
+  const subtitle = text(r?.subtitle)?.trim() || undefined;
+  if (kind === 'artists') {
+    const path = routeFor(nav);
+    return path ? { kind: 'artist', sourceId: sid, title, subtitle, artwork: twoRowArt(r), path } : null;
+  }
+  // albums and singles open as their OLAK… playlist (the MPRE… album page needs a different parser)
+  const playlistId = twoRowPlay(r)?.watchPlaylistEndpoint?.playlistId as string | undefined;
+  const path = nav?.startsWith('VL') ? routeFor(nav) : playlistId ? `/yt/playlist/${playlistId}` : undefined;
+  return path ? { kind: 'playlist', sourceId: sid, title, subtitle, artwork: twoRowArt(r), path } : null;
+}
+
+/**
+ * The shelves of a YouTube Music artist page: Top songs, Albums, Singles & EPs, Videos, Live performances,
+ * Featured on, Playlists, Fans might also like. Empty for channels that are not music artists.
+ */
+export async function fetchYtArtistShelves(channelId: string, sid = 'youtube', artist = ''): Promise<YtArtistShelf[]> {
+  const j = await ytRequest<Json>('browse', { context: { client: ytmClient() }, browseId: channelId });
+  const shelves: YtArtistShelf[] = [];
+  walk(j, (o) => {
+    const shelf = o?.musicShelfRenderer ?? o?.musicCarouselShelfRenderer;
+    if (!shelf || typeof shelf !== 'object') return;
+    const head = shelf.header?.musicCarouselShelfBasicHeaderRenderer;
+    const title = (text(shelf.title) ?? text(head?.title) ?? '').trim();
+    const items = (shelf.contents ?? []) as Json[];
+    if (!title || !items.length) return;
+    const kind = shelfKind(title, items[0]);
+    if (!kind) return;
+    const more =
+      shelf.bottomEndpoint?.browseEndpoint?.browseId ??
+      head?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint?.browseId ??
+      head?.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId;
+    const out: YtArtistShelf = { title, kind, morePath: typeof more === 'string' && more.startsWith('VL') ? routeFor(more) : undefined };
+    if (kind === 'songs') {
+      out.tracks = items.map((it) => (it.musicResponsiveListItemRenderer ? songToTrack(it.musicResponsiveListItemRenderer, sid) : null)).filter((t): t is Track => !!t);
+    } else if (kind === 'videos') {
+      out.tracks = items.map((it) => (it.musicTwoRowItemRenderer ? twoRowVideo(it.musicTwoRowItemRenderer, sid, artist) : null)).filter((t): t is Track => !!t);
+    } else {
+      out.entities = items.map((it) => (it.musicTwoRowItemRenderer ? twoRowEntity(it.musicTwoRowItemRenderer, kind, sid) : null)).filter((e): e is SearchEntity => !!e);
+    }
+    if (out.tracks?.length || out.entities?.length) shelves.push(out);
+  });
+  return shelves;
 }
 
 /* ───────────────────────── downloads (installed app only) ───────────────────────── */
@@ -870,7 +1060,202 @@ async function downloadAudio(track: Track, onProgress?: (p: number) => void): Pr
   return nativeGetBlob(url, onProgress);
 }
 
+/* ───────────────────────── lyrics: what YouTube Music shows in its Lyrics tab ───────────────────────── */
+
+/**
+ * YouTube Music's own lyrics (licensed from Musixmatch / LyricFind), which cover far more songs than the
+ * free databases, Persian ones included. Plain text: the Lyrics tab of the song's "next" page points at
+ * an MPLY… browse page that holds them.
+ */
+export async function fetchYtLyrics(videoId: string): Promise<{ text: string; source: string } | null> {
+  const next = await ytRequest<Json>('next', { context: { client: ytmClient() }, videoId, isAudioOnly: true });
+  let browseId: string | null = null;
+  walk(next, (o) => {
+    const id = o.tabRenderer?.endpoint?.browseEndpoint?.browseId;
+    if (!browseId && typeof id === 'string' && id.startsWith('MPLY')) browseId = id;
+  });
+  if (!browseId) return null;
+  const page = await ytRequest<Json>('browse', { context: { client: ytmClient() }, browseId });
+  let lyrics: string | null = null;
+  let source = 'YouTube Music';
+  walk(page, (o) => {
+    const shelf = o.musicDescriptionShelfRenderer;
+    if (!shelf || lyrics) return;
+    lyrics = text(shelf.description)?.trim() || null;
+    const footer = text(shelf.footer);
+    if (footer) source = footer.replace(/^Source:\s*/i, '').trim() || source;
+  });
+  return lyrics ? { text: lyrics, source } : null;
+}
+
+
 /* ───────────────────────── source registration ───────────────────────── */
+
+/* ───────────────────────── "more like this": YouTube Music's radio ───────────────────────── */
+
+/** The endless radio YouTube Music builds from one song: what plays after it (measured 2026-12-04: 50 songs). */
+/** A row of YouTube Music's "Up next" panel → Track. */
+function panelTrack(r: Json, sid: string): Track | null {
+  if (!r || typeof r.videoId !== 'string') return null;
+  const title = text(r.title)?.trim();
+  if (!title) return null;
+  // "Artist • Album • 2017" (songs) or "Channel • 1.2M views" (videos)
+  const parts = (text(r.longBylineText) ?? '').split(' • ').map((x) => x.trim());
+  const runs: Json[] = r.longBylineText?.runs ?? [];
+  const channelId = runs.map((x) => x?.navigationEndpoint?.browseEndpoint?.browseId).find((b) => typeof b === 'string' && b.startsWith('UC')) ?? null;
+  const art = lastThumb(r.thumbnail?.thumbnails)?.replace(/=w\d+-h\d+/, '=w544-h544');
+  return {
+    id: `${sid}:${r.videoId}`,
+    sourceId: sid,
+    sourceTrackId: r.videoId,
+    title,
+    artist: parts[0]?.replace(/\s*-\s*Topic$/i, '') || 'Unknown artist',
+    album: parts.length >= 3 && !/views?$/i.test(parts[1]) ? parts[1] : undefined,
+    duration: clock(text(r.lengthText)),
+    artworkKey: art ?? thumb(r.videoId),
+    offline: false,
+    addedAt: Date.now(),
+    extra: { ytVideoId: r.videoId, channelId },
+  };
+}
+
+export async function fetchYtRadio(videoId: string, sid = 'youtube'): Promise<Track[]> {
+  const j = await ytRequest<Json>('next', { context: { client: ytmClient() }, videoId, playlistId: `RDAMVM${videoId}`, isAudioOnly: true });
+  const out: Track[] = [];
+  walk(j, (o) => {
+    const t = panelTrack(o.playlistPanelVideoRenderer, sid);
+    if (t && !out.some((x) => x.id === t.id)) out.push(t);
+  });
+  return out;
+}
+
+/**
+ * Songs from a list of video ids (a `watch_videos?video_ids=…` link, or a single video link), in that
+ * order. Each one is looked up on its own "Up next" page, a few at a time; ids YouTube no longer has
+ * are skipped.
+ */
+export async function fetchYtVideos(ids: string[], sid = 'youtube', onProgress?: (done: number, total: number) => void): Promise<Track[]> {
+  const out: (Track | null)[] = new Array(ids.length).fill(null);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const i = next++;
+      const id = ids[i];
+      try {
+        const j = await ytRequest<Json>('next', { context: { client: ytmClient() }, videoId: id, isAudioOnly: true });
+        walk(j, (o) => {
+          if (!out[i] && o.playlistPanelVideoRenderer?.videoId === id) out[i] = panelTrack(o.playlistPanelVideoRenderer, sid);
+        });
+      } catch {
+        /* skipped */
+      }
+      onProgress?.(++done, ids.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
+  return out.filter((t): t is Track => !!t);
+}
+
+/* ───────────────────────── home: what is popular right now ───────────────────────── */
+
+/**
+ * YouTube's chart playlists, measured 2026-12-04. The charts page is read on
+ * every refresh and wins; these are only used when it does not answer.
+ */
+const CHART_FALLBACK = {
+  dailyUS: 'PL4fGSI1pDJn61unMfmrUSz68RT8IFFnks',
+  top100US: 'PL4fGSI1pDJn69On1f-8NAvX_CYlx7QyZc',
+  trendingUS: 'OLAK5uy_kNWGJvgWVqlt5LsFDL9Sdluly4M8TvGkM',
+  hiphop: 'PL4fGSI1pDJn4fmCoF1vKHLtivI0f9yHiF',
+  pop: 'PL4fGSI1pDJn77aK7sAW2AT0oOzo5inWY8',
+  latin: 'PL4fGSI1pDJn5O8siDeZuI_4hbk6JWtTX1',
+  dance: 'PL4fGSI1pDJn4rBU0RHnR6-b1_uE20CzRH',
+  rock: 'PL4fGSI1pDJn5LOptOQixqnzXNGjNXAgYY',
+};
+
+/**
+ * Iran has no YouTube chart, so Persian shelves come from the most-viewed
+ * public playlists (measured 2026-12-04: "Most Played Songs" by Top Persian
+ * Music, 1.8M views; "جدیدترین آهنگ‌های ایرانی", 519K views). When one
+ * disappears, the same search picks the next most-viewed one.
+ */
+const PERSIAN = [
+  { title: 'Persian Hits', id: 'PLlVABjnN0Zp99I24XK1Pydc2sxcZHVEnX', query: 'Top Persian songs', order: 1, topics: ['persian', 'pop'] },
+  { title: 'New Persian Songs', id: 'PL46nY5LDQuM7D0B1KtCpfHk0SkD64GKdI', query: 'آهنگ جدید ایرانی', order: 4, topics: ['persian', 'pop'] },
+  { title: 'Persian Rap', id: 'PLA0ymjBU3Pd-qHIlmKGAD_87GN-sXNUV2', query: 'Persian rap', order: 11, topics: ['persian', 'hiphop'] },
+];
+
+interface ChartsPage {
+  playlists: { title: string; id: string }[];
+  artists: SearchEntity[];
+}
+
+/** YouTube Music charts for one country ('ZZ' = global): chart playlists and top artists. */
+async function chartsPage(country: string, sid: string): Promise<ChartsPage> {
+  const j = await ytRequest<Json>('browse', { context: { client: ytmClient() }, browseId: 'FEmusic_charts', formData: { selectedValues: [country] } });
+  const out: ChartsPage = { playlists: [], artists: [] };
+  walk(j, (o) => {
+    const card = o.musicTwoRowItemRenderer;
+    const cardId = card?.navigationEndpoint?.browseEndpoint?.browseId;
+    const cardTitle = text(card?.title);
+    if (typeof cardId === 'string' && cardId.startsWith('VL') && cardTitle) out.playlists.push({ title: cardTitle, id: cardId.slice(2) });
+    const row = o.musicResponsiveListItemRenderer;
+    const rowId = row?.navigationEndpoint?.browseEndpoint?.browseId;
+    if (typeof rowId === 'string' && rowId.startsWith('UC')) {
+      const name = text(row.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
+      if (name && !out.artists.some((a) => a.path.endsWith(rowId))) {
+        const art = itemArtwork(row)?.replace(/=w\d+-h\d+/, '=w400-h400');
+        out.artists.push({ kind: 'artist', sourceId: sid, title: name, artwork: art, path: `/yt/channel/${rowId}` });
+      }
+    }
+  });
+  return out;
+}
+
+/** The most-viewed public playlist for a query (YouTube Music community playlists). */
+async function topPlaylistFor(query: string): Promise<string | null> {
+  const j = await ytmSearch(query, 'playlists');
+  let best: { id: string; views: number } | null = null;
+  walk(j, (o) => {
+    const r = o.musicResponsiveListItemRenderer;
+    const id = r?.navigationEndpoint?.browseEndpoint?.browseId;
+    if (typeof id !== 'string' || !id.startsWith('VL')) return;
+    const line = (r.flexColumns ?? []).map((c: any) => text(c?.musicResponsiveListItemFlexColumnRenderer?.text) ?? '').join(' ');
+    const n = views(/([\d.,]+\s*[KMB]?)\s+views/i.exec(line)?.[1]);
+    if (!best || n > best.views) best = { id: id.slice(2), views: n };
+  });
+  return (best as { id: string } | null)?.id ?? null;
+}
+
+async function popularShelves(sid: string): Promise<BrowseShelf[]> {
+  const [global, us] = await Promise.all([chartsPage('ZZ', sid).catch(() => null), chartsPage('US', sid).catch(() => null)]);
+  const chart = (page: ChartsPage | null, re: RegExp, fallback: string) => page?.playlists.find((p) => re.test(p.title))?.id ?? fallback;
+  const plan: { title: string; id: () => Promise<string | null>; style: 'cards' | 'ranked'; order: number; topics?: string[] }[] = [
+    // The global charts are mostly India by view count (measured 2026-12-04); the US charts carry the worldwide hits
+    { title: 'Top Songs Today', id: async () => chart(us, /^Daily Top Music Videos/i, CHART_FALLBACK.dailyUS), style: 'ranked', order: 0, topics: ['global'] },
+    { title: 'Trending Now', id: async () => chart(us, /^Trending 20/i, CHART_FALLBACK.trendingUS), style: 'cards', order: 3, topics: ['global'] },
+    { title: 'Top 100', id: async () => chart(us, /^Top 100 Music Videos/i, CHART_FALLBACK.top100US), style: 'ranked', order: 5, topics: ['global'] },
+    { title: 'Hip-Hop Hits', id: async () => chart(us, /Top 50 Hip Hop/i, CHART_FALLBACK.hiphop), style: 'cards', order: 6, topics: ['hiphop'] },
+    { title: 'Pop Hits', id: async () => chart(us, /Top 50 Pop/i, CHART_FALLBACK.pop), style: 'cards', order: 7, topics: ['pop'] },
+    { title: 'Latin Hits', id: async () => chart(us, /Top 50 Latin/i, CHART_FALLBACK.latin), style: 'cards', order: 8, topics: ['latin'] },
+    { title: 'Dance & Electronic', id: async () => chart(us, /Top 50 Dance/i, CHART_FALLBACK.dance), style: 'cards', order: 9, topics: ['electronic'] },
+    { title: 'Rock Hits', id: async () => chart(us, /Top 50 Rock/i, CHART_FALLBACK.rock), style: 'cards', order: 10, topics: ['rock'] },
+    ...PERSIAN.map((p) => ({ title: p.title, id: async () => p.id, style: 'cards' as const, order: p.order, topics: p.topics })),
+  ];
+  const load = async (id: string | null) => (id ? (await fetchYtPlaylist(id, sid, 0)).tracks : []);
+  const shelves = await Promise.all(
+    plan.map(async (p): Promise<BrowseShelf> => {
+      let tracks = await load(await p.id()).catch(() => [] as Track[]);
+      const persian = PERSIAN.find((x) => x.title === p.title);
+      if (!tracks.length && persian) tracks = await load(await topPlaylistFor(persian.query).catch(() => null)).catch(() => []);
+      return { title: p.title, tracks: tracks.slice(0, p.style === 'ranked' ? 40 : 20), style: p.style, order: p.order, topics: p.topics };
+    }),
+  );
+  const artists = us?.artists.length ? us.artists : (global?.artists ?? []);
+  if (artists.length) shelves.push({ title: 'Popular Artists', tracks: [], entities: artists.slice(0, 20), style: 'artists', order: 2 });
+  return shelves.filter((sh) => sh.tracks.length || sh.entities?.length).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
 
 export const youtubeSourceKind: SourceKindInfo = {
   kind: 'youtube',
@@ -896,6 +1281,14 @@ export const youtubeSourceKind: SourceKindInfo = {
       getStreamUrl: streamUrlOf,
       getDownloadUrl: streamUrlOf,
       downloadAudio,
+      browse: () => popularShelves(sid),
+      async related(track: Track) {
+        // a YouTube song radios from itself; anything else is found on YouTube first
+        let videoId = track.sourceId === sid || track.extra?.ytVideoId ? String(track.extra?.ytVideoId ?? track.sourceTrackId) : null;
+        if (!videoId) videoId = (await search(`${track.artist} ${track.title}`.trim(), 5))[0]?.sourceTrackId ?? null;
+        if (!videoId) return [];
+        return (await fetchYtRadio(videoId, sid)).filter((t) => t.sourceTrackId !== videoId);
+      },
     };
     return source;
   },

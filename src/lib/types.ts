@@ -72,6 +72,8 @@ export interface HistoryEntry {
   id?: number;
   trackId: string;
   playedAt: number;
+  /** The song as it was when played, so streamed songs that are not in the library still count. */
+  track?: Track;
 }
 
 export interface LyricLine {
@@ -109,6 +111,8 @@ export interface EqPreset {
   gains: number[]; // 10 bands, dB
 }
 
+export type LyricsBackground = 'fluid' | 'mesh' | 'aurora' | 'waves' | 'cover';
+
 export interface Settings {
   themeMode: ThemeMode;
   accent: string;
@@ -116,6 +120,10 @@ export interface Settings {
   /** Blurred colours of the playing song's artwork behind the whole app. */
   ambientArtwork: boolean;
   playerStyle: PlayerStyle;
+  /** Floating controls: the app's own frosted glass, or liquid-glass-react's refracting "Liquid Glass". */
+  glassStyle?: 'classic' | 'liquid';
+  /** Lyrics page background: an animated gradient from the cover's colours, or the blurred cover itself. */
+  lyricsBackground?: LyricsBackground;
   autoplay: boolean;
   /** Liking a song also downloads it for offline listening. */
   autoDownloadLiked: boolean;

@@ -240,6 +240,44 @@ export async function createPlaylist(name: string, tracks: Track[] = [], origin:
   return p;
 }
 
+/** The library playlist saved from this YouTube playlist id, if any. */
+export function youtubePlaylistIn(ref: string): Playlist | undefined {
+  return Object.values(libraryStore.get().playlists).find((p) => p.origin === 'youtube' && p.originRef === ref);
+}
+
+/**
+ * Saves a YouTube playlist into the library as it is: its songs already play from YouTube, so nothing is
+ * matched. Saving the same playlist again refreshes the one saved before (new songs in, order updated)
+ * instead of making a copy. Songs YouTube marks unavailable are left out.
+ */
+export async function saveYoutubePlaylist(
+  name: string,
+  tracks: Track[],
+  opts: { ref: string; coverUrl?: string; description?: string },
+): Promise<{ playlist: Playlist; added: number; skipped: number; updated: boolean }> {
+  const seen = new Set<string>();
+  const playable = tracks.filter((t) => !t.extra?.blocked && !seen.has(t.id) && seen.add(t.id));
+  for (const t of playable) await ensureTrack(t);
+  const items = playable.map((t) => ({ key: uid(), meta: trackToMeta(t), trackId: t.id }) satisfies PlaylistItem);
+  const before = youtubePlaylistIn(opts.ref);
+  const now = Date.now();
+  const p: Playlist = before
+    ? { ...before, name: before.name || name, description: opts.description ?? before.description, coverUrl: opts.coverUrl ?? before.coverUrl, items, updatedAt: now }
+    : {
+        id: uid(),
+        name: name.trim() || 'YouTube playlist',
+        description: opts.description,
+        items,
+        origin: 'youtube',
+        originRef: opts.ref,
+        coverUrl: opts.coverUrl,
+        createdAt: now,
+        updatedAt: now,
+      };
+  await savePlaylist(p);
+  return { playlist: p, added: items.length, skipped: tracks.length - items.length, updated: !!before };
+}
+
 export async function updatePlaylist(id: string, patch: Partial<Playlist>) {
   const p = libraryStore.get().playlists[id];
   if (!p) return;
