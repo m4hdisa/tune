@@ -300,6 +300,12 @@ class Player {
     this.patch({ loading: false, playing: false });
     this.consecutiveErrors++;
     toast(`Can't play ${t ? `"${t.title}"` : 'song'}: ${reason}`);
+    // YouTube's bot check is about the connection, not the song: the next one would fail the same way,
+    // and every extra request keeps the address under suspicion longer. Stay on this song.
+    if (/isn't a bot/.test(reason)) {
+      this.consecutiveErrors = 0;
+      return;
+    }
     if (this.consecutiveErrors < Math.min(5, this.state.queue.length)) {
       setTimeout(() => this.next(false), 600);
     } else {

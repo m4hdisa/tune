@@ -72,20 +72,15 @@ const TIERS: Tier[] = [
     id: 'android',
     client: { clientName: 'ANDROID', clientVersion: '21.26.364', androidSdkVersion: 30, osName: 'Android', osVersion: '11', hl: 'en', gl: 'US' },
   },
-  {
-    id: 'ios',
-    client: {
-      clientName: 'IOS',
-      clientVersion: '21.26.4',
-      deviceMake: 'Apple',
-      deviceModel: 'iPhone16,2',
-      osName: 'iPhone',
-      osVersion: '18.3.2.22D82',
-      hl: 'en',
-      gl: 'US',
-    },
-  },
+  // IOS was dropped on 2026-12-04: it now only returns SABR streams (no direct url) for every video,
+  // so it only added one more request while YouTube was already suspicious.
 ];
+
+/**
+ * The tiers that still answered OK with no visitor id at all (measured 2026-12-04, 4 videos: VISIONOS and
+ * ANDROID_VR said LOGIN_REQUIRED, these two did not). Used once when the visitor id itself is refused.
+ */
+const NO_VISITOR_TIERS = TIERS.filter((t) => t.id === 'ios_producer' || t.id === 'android');
 
 /** The client used for search / browse (not restricted the way `player` is). */
 const WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20260708.00.00', hl: 'en', gl: 'US' };
@@ -699,29 +694,43 @@ function visitorData(fresh = false): Promise<string | null> {
   return visitorPromise;
 }
 
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const isBotCheck = (e: unknown) => /LOGIN_REQUIRED/.test(errorText(e));
+
+/**
+ * The "not a bot?" check (LOGIN_REQUIRED) comes and goes: a burst of requests, a visitor id YouTube has
+ * gone off, a busy moment on a shared address. It usually clears within seconds, so before giving up we
+ * try, in order: the saved visitor id; a new one; no visitor id on the two clients that do without; and,
+ * after a few seconds, a new visitor id once more. The player keeps showing "loading" meanwhile.
+ */
+const BOT_RETRIES: Array<{ pause: number; visitor: () => Promise<string | null>; tiers: Tier[] }> = [
+  { pause: 0, visitor: () => visitorData(), tiers: TIERS },
+  { pause: 0, visitor: () => visitorData(true), tiers: TIERS },
+  { pause: 1500, visitor: async () => null, tiers: NO_VISITOR_TIERS },
+  { pause: 5000, visitor: () => visitorData(true), tiers: TIERS },
+];
+
 async function resolveStream(videoId: string): Promise<string> {
   const hit = streamCache.get(videoId);
   if (hit && hit.expires > Date.now()) return hit.url;
-  try {
-    return await resolveStreamOnce(videoId, await visitorData());
-  } catch (e) {
-    // still "not a bot?": the visitor id has gone stale (or there was none yet) — get a new one, try once more
-    if (!/LOGIN_REQUIRED/.test(errorText(e))) throw e;
-    const fresh = await visitorData(true);
+  for (const step of BOT_RETRIES) {
+    if (step.pause) await wait(step.pause);
     try {
-      return await resolveStreamOnce(videoId, fresh);
-    } catch (again) {
-      if (/LOGIN_REQUIRED/.test(errorText(again))) {
-        throw new Error("YouTube wants to check this connection isn't a bot. Try again in a minute (VPNs and servers trigger this more often).");
-      }
-      throw again;
+      return await resolveStreamOnce(videoId, await step.visitor(), step.tiers);
+    } catch (e) {
+      if (!isBotCheck(e)) throw e;
     }
   }
+  throw new Error(YT_BOT_CHECK);
 }
 
-async function resolveStreamOnce(videoId: string, visitor: string | null): Promise<string> {
+/** Shown when YouTube keeps asking for its bot check after every retry; the player does not skip on it. */
+export const YT_BOT_CHECK =
+  "YouTube wants to check this connection isn't a bot. This usually comes from the VPN's address: switch to another VPN server or location, then press play again.";
+
+async function resolveStreamOnce(videoId: string, visitor: string | null, tiers: Tier[] = TIERS): Promise<string> {
   const why: string[] = [];
-  for (const tier of TIERS) {
+  for (const tier of tiers) {
     let j: Json;
     try {
       j = await ytRequest<Json>('player', {
