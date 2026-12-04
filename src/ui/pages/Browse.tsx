@@ -26,6 +26,7 @@ import {
   IconUserBold,
 } from '../icons';
 import { getSources } from '../../sources/registry';
+import { canGetWithoutCors } from '../../sources/nativeGet';
 import type { BrowseShelf } from '../../sources/types';
 import { rankTracks } from '../../lib/rank';
 import { expandQuery, hasPersian, isPersianContent } from '../../lib/persian';
@@ -987,6 +988,10 @@ export function SearchPage() {
   const [entities, setEntities] = useState<SearchEntity[]>([]);
   const [pending, setPending] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
+  // SoundCloud sends no CORS headers: in a browser it can find nothing (the apps fetch it natively)
+  const searchSources = getSources().filter((x) => x.capabilities.search);
+  const soundCloudInBrowser = !canGetWithoutCors() && searchSources.some((x) => x.kind === 'soundcloud');
+  const webOnlySoundCloud = soundCloudInBrowser && searchSources.every((x) => x.kind === 'soundcloud');
   const [showAll, setShowAll] = useState(false);
   const playlists = useStore(libraryStore, (s) => s.playlists);
   const libraryTracks = useStore(libraryStore, (s) => s.tracks);
@@ -1168,7 +1173,17 @@ export function SearchPage() {
         <section>
           <h2 className="section-title">Songs</h2>
           {pending > 0 && !songs.length && <SkeletonRows />}
-          {!pending && !songs.length && <EmptyState icon={<IconSearch size={32} />} title="No songs found" text="Try another spelling, or the artist name in Persian or English." />}
+          {!pending && !songs.length && (
+            <EmptyState
+              icon={<IconSearch size={32} />}
+              title="No songs found"
+              text={
+                webOnlySoundCloud
+                  ? 'SoundCloud only works in the tune app for Windows and Android: a browser page is not allowed to read it. Turn YouTube back on in Settings, or use the app.'
+                  : 'Try another spelling, or the artist name in Persian or English.'
+              }
+            />
+          )}
           <div className="tracklist">
             {visibleSongs.map((t, i) => (
               <TrackRow
@@ -1201,6 +1216,7 @@ export function SearchPage() {
       )}
 
       {errors.length > 0 && !pending && <div className="dim small">Couldn't reach: {errors.join(', ')}</div>}
+      {query && soundCloudInBrowser && !webOnlySoundCloud && !pending && <div className="dim small">SoundCloud results show in the tune app for Windows and Android, not in the browser.</div>}
     </div>
   );
 }
