@@ -12,8 +12,8 @@ import type { SourceKindInfo } from './types';
  *    not more than once in five minutes, since a refusal right after a fresh read means the address is
  *    refused, not the id (unstream's finding);
  *  - search: /search/tracks;
- *  - stream: the track's `media.transcodings`, progressive MP3 first (HLS needs a player Chromium does
- *    not have), resolved with client_id + track_authorization into the final URL;
+ *  - stream: the track's `media.transcodings`, each kind tried in turn (see streamOrder), resolved with
+ *    client_id + track_authorization into the final URL; HLS plays through hls.js (player.ts);
  *  - Go+ previews (policy SNIP) and region blocks (BLOCK) are left out: they would play 30 seconds or
  *    nothing at all.
  *
@@ -81,6 +81,46 @@ async function api<T = Json>(url: string, params: Record<string, string> = {}): 
 const playable = (t: Json) =>
   t && t.kind === 'track' && t.policy !== 'SNIP' && t.policy !== 'BLOCK' && t.streamable !== false && Array.isArray(t.media?.transcodings) && t.media.transcodings.length > 0;
 
+/** Tracks as search returned them (transcodings and track_authorization included), by id. */
+const seen = new Map<string, Json>();
+function remember(t: Json) {
+  if (seen.size > 600) seen.clear();
+  seen.set(String(t.id), t);
+}
+
+/**
+ * Stream kinds in the order they are tried. SoundCloud has been retiring its progressive MP3 streams:
+ * the entry can still be listed while its URL answers 404 (seen 2026-12-05), so every kind gets its
+ * turn. HLS plays through hls.js in the player. Encrypted HLS (Go+, DRM) is never used.
+ */
+function streamOrder(list: Json[]): Json[] {
+  const rank = (x: Json) => {
+    const proto = String(x.format?.protocol ?? '');
+    const mime = String(x.format?.mime_type ?? '');
+    if (proto === 'progressive') return 0;
+    if (proto !== 'hls') return 9; // encrypted-hls and anything new
+    if (mime.startsWith('audio/mpeg')) return 1;
+    if (mime.includes('mp4')) return 2;
+    return 3;
+  };
+  return list.filter((x) => typeof x?.url === 'string' && rank(x) < 9).sort((a, b) => rank(a) - rank(b));
+}
+
+/** The first transcoding that resolves to a URL, or null when none of them does. */
+async function streamOf(t: Json): Promise<string | null> {
+  const auth: Record<string, string> = t.track_authorization ? { track_authorization: String(t.track_authorization) } : {};
+  for (const tc of streamOrder(t.media.transcodings)) {
+    try {
+      const res = await api<{ url?: string }>(tc.url, auth);
+      if (res.url) return res.url;
+    } catch (e) {
+      // 404 = that kind is gone for this song; a refused connection will not get better on the next kind
+      if (/refused/.test(String(e))) throw e;
+    }
+  }
+  return null;
+}
+
 /** Bigger cover: SoundCloud serves …-large.jpg (100px) by default. */
 const bigArt = (u: unknown) => (typeof u === 'string' ? u.replace('-large.', '-t500x500.') : undefined);
 
@@ -108,7 +148,9 @@ export const soundcloudSourceKind: SourceKindInfo = {
     const search = async (query: string, limit = 30): Promise<Track[]> => {
       if (!canGetWithoutCors()) return [];
       const j = await api<{ collection?: Json[] }>(`${API}/search/tracks`, { q: query, limit: String(Math.min(limit, 50)), offset: '0' });
-      return (j.collection ?? []).filter(playable).map(toTrack);
+      const list = (j.collection ?? []).filter(playable);
+      list.forEach(remember);
+      return list.map(toTrack);
     };
 
     return {
@@ -125,17 +167,25 @@ export const soundcloudSourceKind: SourceKindInfo = {
       },
 
       async getStreamUrl(track) {
-        // read the track again: transcodings and track_authorization are not kept in the library
-        const t = await api(`${API}/tracks/${encodeURIComponent(track.sourceTrackId)}`);
-        if (!playable(t)) throw new Error('SoundCloud: this song is a preview only or not available here');
-        const list = t.media.transcodings as Json[];
-        const pick =
-          list.find((x) => x.format?.protocol === 'progressive') ??
-          list.find((x) => x.format?.protocol === 'hls' && String(x.format?.mime_type).startsWith('audio/mpeg')) ??
-          list[0];
-        const res = await api<{ url?: string }>(pick.url, t.track_authorization ? { track_authorization: t.track_authorization } : {});
-        if (!res.url) throw new Error('SoundCloud: no stream for this song');
-        return res.url;
+        const id = track.sourceTrackId;
+        // straight from the search that showed it (no extra request); else read it again, since
+        // transcodings and track_authorization are not kept in the library
+        const fresh = async () => {
+          const list = await api<Json[]>(`${API}/tracks`, { ids: id });
+          const t = Array.isArray(list) ? list.find((x) => String(x?.id) === id) : null;
+          if (t) remember(t);
+          return t ?? null;
+        };
+        let t = seen.get(id) ?? (await fresh());
+        if (!t || !playable(t)) throw new Error('SoundCloud: this song is a preview only or not available here');
+        let url = await streamOf(t);
+        if (!url && seen.get(id) === t) {
+          // the authorization from search may have run out: once more with the track read again
+          t = await fresh();
+          url = t && playable(t) ? await streamOf(t) : null;
+        }
+        if (!url) throw new Error('SoundCloud: none of its streams for this song answered');
+        return url;
       },
     };
   },

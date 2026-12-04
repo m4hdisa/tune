@@ -234,9 +234,48 @@ class Player {
     return null;
   }
 
+  /** hls.js, while an HLS stream plays on a browser that cannot play HLS by itself (Chromium, WebView2). */
+  private hls: { destroy(): void } | null = null;
+
+  private detachHls() {
+    this.hls?.destroy();
+    this.hls = null;
+  }
+
+  /**
+   * Puts `url` on the current element. HLS playlists (SoundCloud streams) go through hls.js where the
+   * browser has no HLS of its own; it is only loaded when one comes along. Returns false when a newer
+   * load took over meanwhile.
+   */
+  private async setSource(url: string, token: number): Promise<boolean> {
+    this.detachHls();
+    const isHls = /\.m3u8(\?|$)/i.test(url) || /\/playlist\.m3u8/i.test(url);
+    if (!isHls || this.audio.canPlayType('application/vnd.apple.mpegurl')) {
+      this.audio.src = url;
+      return true;
+    }
+    const { default: Hls } = await import('hls.js');
+    if (token !== this.loadToken) return false;
+    if (!Hls.isSupported()) {
+      this.audio.src = url;
+      return true;
+    }
+    const h = new Hls({ enableWorker: true });
+    h.on(Hls.Events.ERROR, (_e, data) => {
+      if (!data.fatal || this.hls !== h) return;
+      this.detachHls();
+      this.failAndSkip(`stream error (${data.details})`);
+    });
+    h.loadSource(url);
+    h.attachMedia(this.audio);
+    this.hls = h;
+    return true;
+  }
+
   /** Plays through `el` from now on; the other element is stopped and emptied. */
   private useElement(el: HTMLAudioElement) {
     if (el === this.audio) return;
+    this.detachHls();
     const old = this.audio;
     this.audio = el; // switch first, so the old element's pause / emptied events are ignored
     old.pause();
@@ -269,14 +308,14 @@ class Player {
       if (token !== this.loadToken) return;
       this.pendingSeek = seekTo ?? null;
       this.useElement(settingsStore.get().eqEnabled && eqCanHear(url) ? this.routed : this.plain);
-      this.audio.src = url;
+      if (!(await this.setSource(url, token))) return;
       if (autoplay) {
         await this.audio.play().catch((err: DOMException) => {
           if (err.name === 'NotAllowedError') this.patch({ playing: false, loading: false });
           else if (err.name !== 'AbortError') throw err;
         });
       } else {
-        this.audio.load();
+        if (!this.hls) this.audio.load(); // load() would drop the stream hls.js has attached
         this.patch({ loading: false });
       }
       this.consecutiveErrors = 0;
