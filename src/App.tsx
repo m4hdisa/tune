@@ -70,9 +70,8 @@ const isActive = (path: string, route: string) =>
 
 /* ───────────────────────── sidebar (Apple Music: glass panel, red glyphs) ───────────────────────── */
 
-/** The Figma wordmark used as a mask, so it takes the text colour in light and dark mode. */
-const LOGO_URL = `url("${import.meta.env.BASE_URL}brand/tune-logo.svg")`;
-const LOGO_STYLE = { WebkitMaskImage: LOGO_URL, maskImage: LOGO_URL } as const;
+/** The app icon (the glass "t") beside the name; only the icon shows when the sidebar is narrow. */
+const BRAND_ICON = `${import.meta.env.BASE_URL}icons/icon-192.png`;
 
 function SideLink({
   active,
@@ -181,7 +180,8 @@ function Sidebar({ route }: { route: string }) {
   return (
     <aside className="sidebar" aria-label="Sidebar">
       <div className="brand">
-        <span className="logo" role="img" aria-label="tune" style={LOGO_STYLE} />
+        <img className="brand-icon" src={BRAND_ICON} alt="" draggable={false} />
+        <span className="brand-name">tune</span>
       </div>
 
       <button className={`side-search ${route === '/search' ? 'active' : ''}`} title="Search (press /)" onClick={() => navigate('/search')}>

@@ -408,25 +408,55 @@ const VERDICT_CAP = 600;
 /**
  * Is this video in YouTube's "Music" category? Asked through `player`:
  * `microformat.playerMicroformatRenderer.category` is present even when the
- * video is UNPLAYABLE for the WEB client (measured 2026-12-02: missing 0/28),
- * so a single cheap call classifies reliably. A missing microformat (never
- * seen) and a failed request both fail open — one structural surprise should
- * never silently drop real music.
+ * video is UNPLAYABLE for the WEB client (measured 2026-12-02: missing 0/28).
+ * Returns null when YouTube would not say (the "not a bot?" answer carries no
+ * microformat, and VPN addresses get it often): callers decide what unknown
+ * means. These used to count as music, which let tutorials and vlogs into
+ * search on VPN connections.
  */
-async function isMusicVideo(videoId: string): Promise<boolean> {
+async function isMusicVideo(videoId: string): Promise<boolean | null> {
   const hit = musicVerdicts.get(videoId);
   if (hit !== undefined) return hit;
-  let music = true;
   try {
-    const j = await ytRequest<Json>('player', { context: { client: WEB_CLIENT }, videoId, contentCheckOk: true, racyCheckOk: true });
+    const visitor = await visitorData();
+    const j = await ytRequest<Json>('player', {
+      context: { client: visitor ? { ...WEB_CLIENT, visitorData: visitor } : WEB_CLIENT },
+      videoId,
+      contentCheckOk: true,
+      racyCheckOk: true,
+    });
     const cat = j?.microformat?.playerMicroformatRenderer?.category;
-    music = cat == null || cat === 'Music';
+    if (typeof cat !== 'string') return null;
+    if (musicVerdicts.size >= VERDICT_CAP) musicVerdicts.clear();
+    musicVerdicts.set(videoId, cat === 'Music');
+    return cat === 'Music';
   } catch {
-    music = true;
+    return null;
   }
-  if (musicVerdicts.size >= VERDICT_CAP) musicVerdicts.clear();
-  musicVerdicts.set(videoId, music);
-  return music;
+}
+
+/** `fn` over `items`, at most `n` at a time (a burst of `player` calls is what sets off the bot check). */
+async function mapLimit<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
+}
+
+/**
+ * Music for sure without asking: the uploader is an official artist channel (the music-note badge), an
+ * auto-generated "- Topic" channel, or VEVO. These skip the `player` check.
+ */
+function surelyMusic(v: Json): boolean {
+  if ((v.ownerBadges ?? []).some((b: Json) => b?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_VERIFIED_ARTIST')) return true;
+  const owner = text(v.ownerText) ?? text(v.longBylineText) ?? '';
+  return /-\s*Topic$/i.test(owner) || /VEVO$/i.test(owner);
 }
 
 /** Every `videoRenderer` of a search page, in document order, de-duped. */
@@ -501,13 +531,12 @@ async function searchTracks(query: string, sid: string, limit: number): Promise<
   const first = await wwwSearch(query);
   const ytm = await ytmP;
   if (ytm) {
-    const rows = musicItems(ytm)
-      .map((it) => songToTrack(it, sid))
-      .filter((t): t is Track => t !== null);
-    // the YTMusic shelf mixes in whatever else it likes (an audiobook row
-    // showed up for "how to tie a tie", measured 2026-12-03) — same Music gate
-    const flags = await Promise.all(rows.map((t) => isMusicVideo(String(t.extra?.ytVideoId ?? ''))));
-    rows.forEach((t, i) => flags[i] && push(t));
+    // YouTube Music's Songs filter only returns songs; long rows (audiobook chapters, hour-long mixes)
+    // are the odd ones out. Region-gated: in Iran, which VPNs like WARP still report, it is empty.
+    for (const it of musicItems(ytm)) {
+      const t = songToTrack(it, sid);
+      if (t && (t.duration ?? 0) <= 15 * 60) push(t);
+    }
   }
 
   let page: Json | null = first;
@@ -523,7 +552,9 @@ async function searchTracks(query: string, sid: string, limit: number): Promise<
             .catch(() => null)
         : null;
     if (token) used.add(token);
-    const flags = await Promise.all(vids.map((v) => isMusicVideo(v.videoId)));
+    // music only: official artist / Topic / VEVO uploads straight away, the rest only if YouTube says
+    // "Music" (unknown = left out, so a bad connection never lets tutorials and vlogs in)
+    const flags = await mapLimit(vids, 6, async (v) => surelyMusic(v) || (await isMusicVideo(v.videoId)) === true);
     for (let i = 0; i < vids.length && out.length < limit; i++) {
       if (flags[i]) push(videoToTrack(vids[i], sid));
     }
@@ -881,12 +912,15 @@ export async function fetchYtChannel(channelId: string, sourceId = 'youtube'): P
     const metas: Json[] = [];
     const micros: Json[] = [];
     const tabs: Json[] = [];
+    let releases: string | null = null;
     walk(home, (o) => {
       if (o.channelMetadataRenderer && !metas.length) metas.push(o.channelMetadataRenderer);
       if (o.microformatDataRenderer && !micros.length) micros.push(o.microformatDataRenderer);
       if (o.tabRenderer?.title === 'Videos' && !tabs.length) tabs.push(o.tabRenderer);
+      const rp = o.tabRenderer?.endpoint?.browseEndpoint?.params;
+      if (o.tabRenderer?.title === 'Releases' && typeof rp === 'string') releases = rp;
     });
-    return { home, meta: metas[0], micro: micros[0], tab: tabs[0] };
+    return { home, meta: metas[0], micro: micros[0], tab: tabs[0], releases: releases as string | null };
   };
   const titleOf = (m: Json | undefined) => (typeof m?.title === 'string' ? m.title : '');
 
@@ -913,7 +947,7 @@ export async function fetchYtChannel(channelId: string, sourceId = 'youtube'): P
   const loadVideos = async (params: string) => {
     const v = await ytRequest<Json>('browse', { context: { client: WEB_CLIENT }, browseId: id, params });
     const tracks = lockupTracks(v, sourceId, artist);
-    await appendContinuations(v, tracks, sourceId, artist, 5);
+    await appendContinuations(v, tracks, sourceId, artist, 1);
     return { v, tracks };
   };
 
@@ -923,10 +957,21 @@ export async function fetchYtChannel(channelId: string, sourceId = 'youtube'): P
     const retry = await loadVideos(VIDEOS_TAB_PARAMS);
     tracks = retry.tracks;
   }
+  // uploads: music only. Vlogs, interviews and behind-the-scenes go; when YouTube will not say (bad
+  // connection), the upload stays: it is the artist's own channel, so it is most likely music.
+  const flags = await mapLimit(tracks, 6, async (t) => (await isMusicVideo(String(t.extra?.ytVideoId ?? t.sourceTrackId))) !== false);
+  tracks = tracks.filter((_, i) => flags[i]);
 
   let shelves = await musicShelves;
   if (!shelves.length && id !== channelId) shelves = await fetchYtArtistShelves(id, sourceId).catch(() => []);
   const name = artist.replace(/\s*-\s*Topic$/i, '');
+  // No Songs / Albums from YouTube Music: it is not offered in some countries (Iran, which VPNs such as
+  // WARP still report), and then the artist page only has playlists. Build them from the channel's
+  // Releases tab on plain YouTube instead.
+  if (!shelves.some((s) => s.kind === 'songs' || s.kind === 'albums' || s.kind === 'singles')) {
+    const extra = await releaseShelves(id, page.releases, sourceId, name).catch(() => [] as YtArtistShelf[]);
+    shelves = [...extra, ...shelves];
+  }
   for (const sh of shelves) for (const t of sh.tracks ?? []) if (!t.artist || t.artist === 'Unknown artist') t.artist = name;
 
   return {
@@ -1059,6 +1104,57 @@ export async function fetchYtArtistShelves(channelId: string, sid = 'youtube', a
     if (out.tracks?.length || out.entities?.length) shelves.push(out);
   });
   return shelves;
+}
+
+/** Releases tab of a channel, measured default (used when the tab is not on the home page). */
+const RELEASES_TAB_PARAMS = 'EghyZWxlYXNlc_IGBQoDsgEA';
+
+/**
+ * Songs, Albums and Singles & EPs from a channel's Releases tab on plain YouTube (measured 2026-12-04:
+ * `playlistRenderer`s of OLAK… album playlists with their song count). Seven songs or more is an album.
+ * Songs are the tracks of the newest few releases.
+ */
+async function releaseShelves(channelId: string, params: string | null, sid: string, artist: string): Promise<YtArtistShelf[]> {
+  const j = await ytRequest<Json>('browse', { context: { client: WEB_CLIENT }, browseId: channelId, params: params ?? RELEASES_TAB_PARAMS });
+  const releases: { id: string; title: string; count: number; art?: string }[] = [];
+  walk(j, (o) => {
+    const p = o?.playlistRenderer ?? o?.gridPlaylistRenderer;
+    if (!p || typeof p.playlistId !== 'string' || releases.some((r) => r.id === p.playlistId)) return;
+    const title = text(p.title)?.trim();
+    if (!title) return;
+    const count = parseInt(String(p.videoCount ?? text(p.videoCountText) ?? text(p.videoCountShortText) ?? '0').replace(/\D/g, ''), 10) || 0;
+    const art = lastThumb(p.thumbnails?.[0]?.thumbnails) ?? lastThumb(p.thumbnail?.thumbnails);
+    releases.push({ id: p.playlistId, title, count, art });
+  });
+  if (!releases.length) return [];
+
+  const entity = (r: (typeof releases)[number], kind: string): SearchEntity => ({
+    kind: 'playlist',
+    sourceId: sid,
+    title: r.title,
+    subtitle: r.count > 1 ? `${kind} · ${r.count} songs` : kind,
+    artwork: r.art,
+    path: `/yt/playlist/${r.id}`,
+  });
+  const albums = releases.filter((r) => r.count >= 7);
+  const singles = releases.filter((r) => r.count < 7);
+
+  // newest releases first on the tab: their songs make the Songs shelf
+  const lists = await Promise.all(releases.slice(0, 4).map((r) => fetchYtPlaylist(r.id, sid, 0).catch(() => null)));
+  const songs: Track[] = [];
+  for (const l of lists) {
+    for (const t of l?.tracks ?? []) {
+      if (songs.length >= 20 || songs.some((s) => s.id === t.id)) continue;
+      if (!t.artist || t.artist === 'Unknown artist') t.artist = artist;
+      songs.push(t);
+    }
+  }
+
+  const out: YtArtistShelf[] = [];
+  if (songs.length) out.push({ title: 'Songs', kind: 'songs', tracks: songs });
+  if (albums.length) out.push({ title: 'Albums', kind: 'albums', entities: albums.map((r) => entity(r, 'Album')) });
+  if (singles.length) out.push({ title: 'Singles & EPs', kind: 'singles', entities: singles.map((r) => entity(r, r.count > 1 ? 'EP' : 'Single')) });
+  return out;
 }
 
 /* ───────────────────────── downloads (installed app only) ───────────────────────── */

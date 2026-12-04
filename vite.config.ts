@@ -25,7 +25,6 @@ function serviceWorker(): Plugin {
         'icons/icon-512.png',
         'icons/maskable-512.png',
         'icons/apple-touch-icon.png',
-        'brand/tune-logo.svg',
         // the Browse category pictures, so Search looks right offline too
         ...readdirSync(fileURLToPath(new URL('./public/categories', import.meta.url))).map((f) => `categories/${f}`),
       ];
