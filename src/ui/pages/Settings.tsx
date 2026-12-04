@@ -11,11 +11,94 @@ import { toast } from '../../lib/toast';
 import type { PlayerStyle, SourceConfig, ThemeMode } from '../../lib/types';
 import { EQ_BANDS, EQ_LIMIT, EQ_PRESETS } from '../../player/eq';
 import { SOURCE_KINDS } from '../../sources/registry';
-import { isNativeApp } from '../../lib/platform';
+import { isNativeApp, isTauriApp } from '../../lib/platform';
 import { APP_VERSION, checkForUpdates } from '../../lib/updates';
 import { PageHeader, ProgressBar, Segmented, Toggle } from '../components';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronRight, IconPlus, IconRefresh, IconTrash } from '../icons';
 import { navigate } from '../router';
+
+/* ───────────────────────── connection (Windows app: YouTube without a VPN) ───────────────────────── */
+
+type NetMode = 'auto' | 'bridge' | 'off';
+
+interface NetStatus {
+  saved: NetMode;
+  bridge: boolean;
+  status: { mode: NetMode | null; direct: number; bridge: number; failed: number; last: 'direct' | 'bridge' | 'failed' | null };
+}
+
+const NET_HINTS: Record<NetMode, string> = {
+  auto: 'No VPN needed: tune reaches YouTube by itself and falls back to Bridge (127.0.0.1:2080) when that does not get through.',
+  bridge: "Always through Bridge's local proxy. Bridge has to be running.",
+  off: "The computer's own connection, VPN or not. tune does nothing special.",
+};
+
+async function invokeNet<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+
+function ConnectionSection() {
+  const [net, setNet] = useState<NetStatus | null>(null);
+  const load = () => invokeNet<NetStatus>('network_status').then(setNet).catch(() => setNet(null));
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(load, 4000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!net) return null;
+
+  const running: NetMode = net.status.mode ?? 'off';
+  const needsRestart = net.saved !== running;
+  const s = net.status;
+  const seen = s.direct + s.bridge + s.failed;
+  const how =
+    running === 'off'
+      ? 'Using the computer’s own connection.'
+      : seen === 0
+        ? 'Nothing played from YouTube yet since tune started.'
+        : s.last === 'direct'
+          ? `Reaching YouTube without a VPN (${s.direct} of ${seen} connections).`
+          : s.last === 'bridge'
+            ? `Going through Bridge (${s.bridge} of ${seen} connections).`
+            : `YouTube could not be reached (${s.failed} of ${seen}). ${net.bridge ? '' : 'Turn on Bridge, or pick “System”.'}`;
+
+  return (
+    <section className="settings-section">
+      <h2 className="section-title">Connection</h2>
+      <Row label="YouTube" hint={NET_HINTS[net.saved]}>
+        <Segmented<NetMode>
+          value={net.saved}
+          onChange={(v) =>
+            void invokeNet('network_set', { mode: v })
+              .then(load)
+              .catch((e) => toast(String(e)))
+          }
+          options={[
+            { value: 'auto', label: 'No VPN' },
+            { value: 'bridge', label: 'Bridge' },
+            { value: 'off', label: 'System' },
+          ]}
+        />
+      </Row>
+      {needsRestart ? (
+        <Row label="Restart tune to switch" hint="The connection is set up when tune opens.">
+          <button
+            className="btn small primary"
+            onClick={async () => {
+              const { relaunch } = await import('@tauri-apps/plugin-process');
+              await relaunch();
+            }}
+          >
+            Restart
+          </button>
+        </Row>
+      ) : (
+        <Row label="Now" hint={`${how} Bridge is ${net.bridge ? 'running' : 'not running'}.`} />
+      )}
+    </section>
+  );
+}
 
 /* ───────────────────────── install prompt ───────────────────────── */
 
@@ -332,6 +415,8 @@ export function SettingsPage() {
           <Toggle label="Artwork colours behind the app" checked={s.ambientArtwork} onChange={(v) => updateSettings({ ambientArtwork: v })} />
         </Row>
       </section>
+
+      {isTauriApp() && <ConnectionSection />}
 
       <section className="settings-section">
         <h2 className="section-title">Playback</h2>
