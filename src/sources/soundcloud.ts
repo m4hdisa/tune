@@ -380,6 +380,16 @@ export const soundcloudSourceKind: SourceKindInfo = {
 
       search,
 
+      /** Songs like this one, SoundCloud's own "related tracks" (Up next's radio for SoundCloud songs). */
+      async related(track) {
+        if (!canGetWithoutCors()) return [];
+        let id = track.sourceId === config.id ? track.sourceTrackId : null;
+        if (!id) id = (await search(`${track.artist} ${track.title}`.trim(), 5))[0]?.sourceTrackId ?? null;
+        if (!id) return [];
+        const list = await collection(`${API}/tracks/${encodeURIComponent(id)}/related`, { limit: '30' });
+        return playableTracks(list, config.id).filter((t) => t.sourceTrackId !== id);
+      },
+
       async searchEntities(query, limit = 8) {
         if (!canGetWithoutCors()) return [];
         const [users, albums] = await Promise.all([

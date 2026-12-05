@@ -1189,13 +1189,15 @@ export function SearchPage() {
             />
           )}
           <div className="tracklist">
-            {visibleSongs.map((t, i) => (
+            {visibleSongs.map((t) => (
               <TrackRow
                 key={t.id}
                 track={t}
                 onPlay={() => {
                   remember(query);
-                  player.playTracks(songs, i, `Search: ${query}`);
+                  // just this song: Up next fills with songs like it (the player's radio), not with the
+                  // rest of the results, which are mostly other uploads of the same song
+                  player.playTracks([t], 0, `Search: ${query}`);
                 }}
               />
             ))}
