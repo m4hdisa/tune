@@ -141,7 +141,7 @@ export function PlaylistPage({ id }: { id: string }) {
         backdropTrack={playable.find((t) => t.artworkKey) ?? playable[0]}
         backdropUrl={p.coverUrl}
         title={p.name}
-        subtitle={p.origin === 'manual' ? 'Playlist' : `Imported from ${p.origin === 'file' ? 'a file' : p.origin === 'youtube' ? 'YouTube' : 'Spotify'}`}
+        subtitle={p.origin === 'manual' ? 'Playlist' : `Imported from ${p.origin === 'file' ? 'a file' : p.origin === 'youtube' ? 'YouTube' : p.origin === 'soundcloud' ? 'SoundCloud' : 'Spotify'}`}
         meta={`${p.items.length} songs${total ? ` · ${formatTotal(total)}` : ''}`}
         description={p.description}
         playable={playable.length > 0}

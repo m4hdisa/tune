@@ -241,8 +241,8 @@ export async function createPlaylist(name: string, tracks: Track[] = [], origin:
 }
 
 /** The library playlist saved from this YouTube playlist id, if any. */
-export function youtubePlaylistIn(ref: string): Playlist | undefined {
-  return Object.values(libraryStore.get().playlists).find((p) => p.origin === 'youtube' && p.originRef === ref);
+export function youtubePlaylistIn(ref: string, origin: ImportOrigin = 'youtube'): Playlist | undefined {
+  return Object.values(libraryStore.get().playlists).find((p) => p.origin === origin && p.originRef === ref);
 }
 
 /**
@@ -253,22 +253,23 @@ export function youtubePlaylistIn(ref: string): Playlist | undefined {
 export async function saveYoutubePlaylist(
   name: string,
   tracks: Track[],
-  opts: { ref: string; coverUrl?: string; description?: string },
+  opts: { ref: string; coverUrl?: string; description?: string; origin?: ImportOrigin },
 ): Promise<{ playlist: Playlist; added: number; skipped: number; updated: boolean }> {
+  const origin = opts.origin ?? 'youtube';
   const seen = new Set<string>();
   const playable = tracks.filter((t) => !t.extra?.blocked && !seen.has(t.id) && seen.add(t.id));
   for (const t of playable) await ensureTrack(t);
   const items = playable.map((t) => ({ key: uid(), meta: trackToMeta(t), trackId: t.id }) satisfies PlaylistItem);
-  const before = youtubePlaylistIn(opts.ref);
+  const before = youtubePlaylistIn(opts.ref, origin);
   const now = Date.now();
   const p: Playlist = before
     ? { ...before, name: before.name || name, description: opts.description ?? before.description, coverUrl: opts.coverUrl ?? before.coverUrl, items, updatedAt: now }
     : {
         id: uid(),
-        name: name.trim() || 'YouTube playlist',
+        name: name.trim() || (origin === 'soundcloud' ? 'SoundCloud playlist' : 'YouTube playlist'),
         description: opts.description,
         items,
-        origin: 'youtube',
+        origin,
         originRef: opts.ref,
         coverUrl: opts.coverUrl,
         createdAt: now,

@@ -54,7 +54,7 @@ export interface PlaylistItem {
   trackId?: string;
 }
 
-export type ImportOrigin = 'spotify' | 'youtube' | 'file' | 'manual';
+export type ImportOrigin = 'spotify' | 'youtube' | 'soundcloud' | 'file' | 'manual';
 
 export interface Playlist {
   id: string;

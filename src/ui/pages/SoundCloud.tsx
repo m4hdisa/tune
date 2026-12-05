@@ -3,6 +3,10 @@ import { fetchScPlaylist, fetchScUser, soundcloudAvailable } from '../../sources
 import type { YtListing } from '../../sources/youtube';
 import type { SearchEntity } from '../../lib/types';
 import { refreshFollow, toggleFollow, useIsFollowing } from '../../lib/follows';
+import { libraryStore, saveYoutubePlaylist } from '../../lib/library';
+import { useStore } from '../../lib/store';
+import { errorText, toast } from '../../lib/toast';
+import { navigate } from '../router';
 import { player } from '../../player/player';
 import { CollectionSkeleton, EmptyState, PageHeader, TrackRow } from '../components';
 import { ArtistShelf } from './Browse';
@@ -107,6 +111,22 @@ export function SoundCloudPlaylistPage({ id }: { id: string }) {
   const { data: listing, error, loading } = useLoad<YtListing & { by?: SearchEntity }>(`playlist:${id}`, () => fetchScPlaylist(id), attempt);
   const total = listing?.tracks.reduce((s, t) => s + (t.duration ?? 0), 0) ?? 0;
   const context = `SoundCloud: ${listing?.title ?? ''}`;
+  const ref = `playlist:${id}`;
+  const savedCopy = useStore(libraryStore, (s) => Object.values(s.playlists).find((p) => p.origin === 'soundcloud' && p.originRef === ref));
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (savedCopy) return navigate(`/playlist/${savedCopy.id}`);
+    if (!listing) return;
+    setSaving(true);
+    try {
+      const r = await saveYoutubePlaylist(listing.title, listing.tracks, { ref, coverUrl: listing.artwork, description: listing.description, origin: 'soundcloud' });
+      toast(`Added “${r.playlist.name}” to your library · ${r.added} songs`);
+    } catch (err) {
+      toast(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className={`page ${listing || loading ? 'collection' : ''}`}>
@@ -125,6 +145,7 @@ export function SoundCloudPlaylistPage({ id }: { id: string }) {
             total={total}
             tracks={listing.tracks}
             context={context}
+            save={listing.tracks.length ? { saved: !!savedCopy, busy: saving, onSave: () => void save() } : undefined}
           />
           <div className="tracklist">
             {listing.tracks.map((t, i) => (

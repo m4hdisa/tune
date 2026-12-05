@@ -698,17 +698,21 @@ function Discover({ taste }: { taste?: Taste }) {
     const browsable = getSources().filter((s) => s.browse && s.kind === 'youtube');
     let pending = browsable.length;
     if (!pending) publish([]);
+    let gotAny = false;
     for (const src of browsable) {
       void src.browse!()
-        .then((list) =>
-          publish([
-            ...current.filter((sh) => sh.sourceId !== src.id),
-            ...list.filter((sh) => sh.tracks.length || sh.entities?.length).map((sh) => ({ ...sh, sourceId: src.id })),
-          ]),
-        )
-        .catch(() => current.length || publish(current))
+        .then((list) => {
+          const fresh = list.filter((sh) => sh.tracks.length || sh.entities?.length).map((sh) => ({ ...sh, sourceId: src.id }));
+          // YouTube answering with nothing (a moment of "not a bot?", a dropped connection) must not wipe
+          // what was there: an empty Home used to be kept for 15 minutes and saved, so YouTube looked
+          // switched off until it was toggled in Settings
+          if (!fresh.length) return current.length || setShelves((s) => s ?? []);
+          gotAny = true;
+          publish([...current.filter((sh) => sh.sourceId !== src.id), ...fresh]);
+        })
+        .catch(() => current.length || setShelves((s) => s ?? []))
         .finally(() => {
-          if (--pending === 0) void kvSet(SHELF_KEY, { key, shelves: current });
+          if (--pending === 0 && gotAny) void kvSet(SHELF_KEY, { key, shelves: current });
         });
     }
     return () => {

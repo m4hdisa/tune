@@ -438,6 +438,14 @@ async function isMusicVideo(videoId: string): Promise<boolean | null> {
   }
 }
 
+/** A new visitor id, at most once a minute (search uses it when YouTube stops answering). */
+let lastFreshVisitor = 0;
+async function freshVisitorOnce(): Promise<boolean> {
+  if (Date.now() - lastFreshVisitor < 60_000) return false;
+  lastFreshVisitor = Date.now();
+  return !!(await visitorData(true));
+}
+
 /** `fn` over `items`, at most `n` at a time (a burst of `player` calls is what sets off the bot check). */
 async function mapLimit<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -557,9 +565,24 @@ async function searchTracks(query: string, sid: string, limit: number): Promise<
     if (token) used.add(token);
     // music only: official artist / Topic / VEVO uploads straight away, the rest only if YouTube says
     // "Music" (unknown = left out, so a bad connection never lets tutorials and vlogs in)
-    const flags = await mapLimit(vids, 6, async (v) => surelyMusic(v) || (await isMusicVideo(v.videoId)) === true);
+    let verdicts = await mapLimit(vids, 6, async (v) => (surelyMusic(v) ? true : await isMusicVideo(v.videoId)));
+    const asked = verdicts.filter((x, i) => !surelyMusic(vids[i]));
+    if (asked.length >= 3 && asked.every((x) => x === null)) {
+      // YouTube answered none of them: its "not a bot?" mood (often right after a blocked song made the
+      // player retry). That used to empty YouTube's results as if the source were off, until it was
+      // switched off and on. Once with a new visitor id; if it still will not say, songs of a song's
+      // length are let in rather than showing nothing.
+      if (await freshVisitorOnce()) verdicts = await mapLimit(vids, 6, async (v) => (surelyMusic(v) ? true : await isMusicVideo(v.videoId)));
+      if (verdicts.every((x, i) => x !== false || surelyMusic(vids[i])) && verdicts.filter((x) => x === null).length >= 3) {
+        verdicts = verdicts.map((x, i) => {
+          if (x !== null) return x;
+          const d = clock(text(vids[i].lengthText)) ?? 0;
+          return d >= 90 && d <= 8 * 60;
+        });
+      }
+    }
     for (let i = 0; i < vids.length && out.length < limit; i++) {
-      if (flags[i]) push(videoToTrack(vids[i], sid));
+      if (verdicts[i] === true) push(videoToTrack(vids[i], sid));
     }
     pages++;
     page = nextP ? await nextP : null;

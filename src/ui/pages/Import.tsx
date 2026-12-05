@@ -12,6 +12,7 @@ import {
 } from '../../import/spotify';
 import { parseYoutubeLink, type YoutubeLink } from '../../import/youtube';
 import { fetchYtPlaylist, fetchYtVideos } from '../../sources/youtube';
+import { isSoundcloudLink, readScLink, soundcloudAvailable } from '../../sources/soundcloud';
 import { importPlaylist, saveYoutubePlaylist, youtubePlaylistIn } from '../../lib/library';
 import { settingsStore } from '../../lib/settings';
 import { useStore } from '../../lib/store';
@@ -21,7 +22,7 @@ import { Cover, PageHeader, ProgressBar, Segmented, SkeletonRows } from '../comp
 import { IconCheck, IconFolder, IconLink } from '../icons';
 import { navigate } from '../router';
 
-type Tab = 'spotify' | 'youtube' | 'file';
+type Tab = 'spotify' | 'youtube' | 'soundcloud' | 'file';
 
 interface Job {
   phase: 'reading' | 'matching' | 'done' | 'error';
@@ -82,6 +83,19 @@ export function ImportPage() {
     }
   }
 
+  /** SoundCloud links come in as they are too: their songs play straight from SoundCloud. */
+  async function runSoundcloud(link: string) {
+    setJob({ phase: 'reading', done: 0, total: 0 });
+    try {
+      const l = await readScLink(link, (n) => setJob({ phase: 'reading', done: n, total: 0 }));
+      if (!l.tracks.length) throw new Error('No songs that play in full here (Go+ previews and copy-protected songs are left out).');
+      const r = await saveYoutubePlaylist(l.title, l.tracks, { ref: l.ref, coverUrl: l.artwork, description: l.description, origin: 'soundcloud' });
+      setJob({ phase: 'done', name: r.playlist.name, done: r.added, total: l.tracks.length, result: { id: r.playlist.id, matched: r.added, missing: r.skipped } });
+    } catch (err) {
+      setJob({ phase: 'error', done: 0, total: 0, error: errorText(err) });
+    }
+  }
+
   const busy = job?.phase === 'reading' || job?.phase === 'matching';
 
   return (
@@ -89,6 +103,8 @@ export function ImportPage() {
       <PageHeader title="Import playlist" />
       {tab === 'youtube' ? (
         <p className="dim">Paste a link from YouTube or YouTube Music. The songs come in as they are and play straight from YouTube.</p>
+      ) : tab === 'soundcloud' ? (
+        <p className="dim">Paste a SoundCloud link. The songs come in as they are and play straight from SoundCloud.</p>
       ) : (
         <>
           <p className="dim">
@@ -106,6 +122,7 @@ export function ImportPage() {
         options={[
           { value: 'spotify', label: 'Spotify' },
           { value: 'youtube', label: 'YouTube' },
+          { value: 'soundcloud', label: 'SoundCloud' },
           { value: 'file', label: 'File / text' },
         ]}
       />
@@ -156,6 +173,7 @@ export function ImportPage() {
         <>
           {tab === 'spotify' && <SpotifyImport run={run} />}
           {tab === 'youtube' && <YoutubeImport runYoutube={(link, name) => void runYoutube(link, name)} />}
+          {tab === 'soundcloud' && <SoundcloudImport runSoundcloud={(link) => void runSoundcloud(link)} />}
           {tab === 'file' && <FileImport run={run} />}
         </>
       )}
@@ -309,6 +327,45 @@ function YoutubeImport({ runYoutube }: { runYoutube: (link: YoutubeLink, name: s
       <p className="dim small">
         Playlists, albums and mixes (links with “list=”), lists of videos (watch_videos?video_ids=…) and single songs. Public and unlisted only. No API
         key is needed.
+      </p>
+    </div>
+  );
+}
+
+function SoundcloudImport({ runSoundcloud }: { runSoundcloud: (link: string) => void }) {
+  const [url, setUrl] = useState('');
+  const ok = isSoundcloudLink(url);
+  if (!soundcloudAvailable()) {
+    return (
+      <div className="card-box">
+        <h3>SoundCloud</h3>
+        <p className="dim">
+          SoundCloud import works in the tune app for Windows and Android, with SoundCloud switched on in Settings → Music sources. A browser page is not
+          allowed to read SoundCloud.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) runSoundcloud(url);
+        }}
+      >
+        <IconLink size={18} />
+        <input placeholder="Paste a SoundCloud link" value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoComplete="off" spellCheck={false} />
+        <button type="submit" className="btn small primary" disabled={!ok}>
+          Import
+        </button>
+      </form>
+      {url.trim() && !ok && <div className="error-text small">That doesn't look like a SoundCloud link.</div>}
+      <p className="dim small">
+        Playlists and albums (soundcloud.com/artist/sets/…), someone's likes (soundcloud.com/name/likes), an artist's tracks (soundcloud.com/name) or one
+        song. Short links (on.soundcloud.com/…) work too. Importing the same link again updates the saved playlist. Go+ previews and copy-protected songs
+        are left out.
       </p>
     </div>
   );

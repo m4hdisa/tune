@@ -271,6 +271,81 @@ export async function fetchScPlaylist(id: string): Promise<YtListing & { by?: Se
   };
 }
 
+/** What a pasted SoundCloud link is, for Import. */
+export function isSoundcloudLink(text: string): boolean {
+  try {
+    const u = new URL(text.trim());
+    return /(^|\.)soundcloud\.com$/i.test(u.hostname) && u.pathname.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Every page of an api-v2 list (next_href), up to `max` items. */
+async function allPages(url: string, params: Record<string, string>, max: number, onProgress?: (n: number) => void): Promise<Json[]> {
+  const out: Json[] = [];
+  let next: string | null = url;
+  let first = true;
+  while (next && out.length < max) {
+    const page: { collection?: Json[]; next_href?: string | null } = await api(next, first ? params : {});
+    first = false;
+    out.push(...(page.collection ?? []));
+    onProgress?.(out.length);
+    next = page.next_href ?? null;
+  }
+  return out.slice(0, max);
+}
+
+/**
+ * A SoundCloud link as a playlist to save: a playlist or album (…/sets/…), someone's likes (…/likes),
+ * an artist (all their tracks) or one song. Short links (on.soundcloud.com/…) are followed first.
+ * `ref` is what makes importing the same link again update the saved copy.
+ */
+export async function readScLink(
+  link: string,
+  onProgress?: (n: number) => void,
+): Promise<{ ref: string; title: string; tracks: Track[]; artwork?: string; description?: string }> {
+  const sid = soundcloudSourceId() ?? 'soundcloud';
+  let url = new URL(link.trim());
+  if (/^on\.soundcloud\.com$/i.test(url.hostname)) {
+    // the short link's page is the real one (redirects are followed): its canonical link says where
+    const page = await nativeGet(url.href);
+    const canonical = /<link[^>]+rel="canonical"[^>]+href="([^"]+)"/.exec(page.body)?.[1];
+    if (!canonical) throw new Error('Could not open this SoundCloud short link.');
+    url = new URL(canonical);
+  }
+  url.search = '';
+  url.hash = '';
+  const path = url.pathname.replace(/\/+$/, '');
+  const likes = /\/likes$/.test(path);
+  const target = likes ? `https://soundcloud.com${path.replace(/\/likes$/, '')}` : `https://soundcloud.com${path}`;
+  const found = await api<Json>(`${API}/resolve`, { url: target }).catch(() => null);
+  if (!found?.kind) throw new Error('SoundCloud does not know this link (private, removed, or mistyped).');
+
+  if (found.kind === 'playlist' || found.kind === 'system-playlist') {
+    const p = await fetchScPlaylist(String(found.id));
+    return { ref: `playlist:${found.id}`, title: p.title, tracks: p.tracks, artwork: p.artwork, description: p.description };
+  }
+  if (found.kind === 'track') {
+    const tracks = playableTracks([found], sid);
+    return { ref: `track:${found.id}`, title: String(found.title ?? 'SoundCloud song'), tracks, artwork: bigArt(found.artwork_url) };
+  }
+  if (found.kind === 'user') {
+    const name = userName(found);
+    if (likes) {
+      const items = await allPages(`${API}/users/${found.id}/likes`, { limit: '200' }, 2000, onProgress);
+      const liked = items.map((x) => x.track).filter(Boolean) as Json[];
+      const missing = liked.filter((t) => !t.media).map((t) => String(t.id));
+      const filled = missing.length ? new Map((await tracksByIds(missing)).map((t) => [String(t.id), t])) : new Map<string, Json>();
+      const full = liked.map((t) => (t.media ? t : filled.get(String(t.id)))).filter((t): t is Json => !!t);
+      return { ref: `likes:${found.id}`, title: `${name}’s likes`, tracks: playableTracks(full, sid), artwork: bigArt(found.avatar_url) };
+    }
+    const items = await allPages(`${API}/users/${found.id}/tracks`, { limit: '200' }, 2000, onProgress);
+    return { ref: `user:${found.id}`, title: name, tracks: playableTracks(items, sid), artwork: bigArt(found.avatar_url), description: typeof found.description === 'string' ? found.description : undefined };
+  }
+  throw new Error(`This SoundCloud link is a ${found.kind}, which cannot be imported.`);
+}
+
 /** The SoundCloud account that is clearly this artist (same name), for a link from their YouTube page. */
 export async function findScArtist(name: string): Promise<SearchEntity | null> {
   const want = name.replace(/\s*-\s*Topic$/i, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
