@@ -11,6 +11,9 @@ export interface YtFollow {
 
 const FOLLOWS_KEY = 'tune:yt-follows';
 
+/** The page of a followed artist: SoundCloud follows are kept as `sc:<user id>`, YouTube ones as the channel id. */
+export const followPath = (f: { id: string }) => (f.id.startsWith('sc:') ? `/sc/user/${f.id.slice(3)}` : `/yt/channel/${f.id}`);
+
 /** One artist can come with two channel ids (their "- Topic" channel and their artist page): the name decides. */
 const nameKey = (name: string) => followName(name).toLowerCase().replace(/\s+/g, ' ').trim();
 

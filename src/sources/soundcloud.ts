@@ -1,7 +1,9 @@
 import { bestMatch } from '../lib/match';
-import type { Track } from '../lib/types';
+import { settingsStore } from '../lib/settings';
+import type { SearchEntity, Track } from '../lib/types';
 import { canGetWithoutCors, nativeGet } from './nativeGet';
 import type { SourceKindInfo } from './types';
+import type { YtArtistShelf, YtListing } from './youtube';
 
 /**
  * SoundCloud: full-length songs from its public web API (api-v2), the way the SoundCloud website itself
@@ -124,26 +126,157 @@ async function streamOf(t: Json): Promise<string | null> {
 /** Bigger cover: SoundCloud serves …-large.jpg (100px) by default. */
 const bigArt = (u: unknown) => (typeof u === 'string' ? u.replace('-large.', '-t500x500.') : undefined);
 
+/** A SoundCloud track as the app's Track; `extra.scUserId` leads to the artist's page (/sc/user/…). */
+function scTrack(t: Json, sid: string): Track {
+  return {
+    id: `${sid}:${t.id}`,
+    sourceId: sid,
+    sourceTrackId: String(t.id),
+    title: String(t.title ?? '').trim() || 'Untitled',
+    artist: String(t.publisher_metadata?.artist || t.user?.username || 'Unknown artist').trim(),
+    album: t.publisher_metadata?.album_title || undefined,
+    duration: typeof t.duration === 'number' ? Math.round(t.duration / 1000) : undefined,
+    isrc: t.publisher_metadata?.isrc || undefined,
+    artworkKey: bigArt(t.artwork_url) ?? bigArt(t.user?.avatar_url),
+    offline: false,
+    addedAt: Date.now(),
+    extra: {
+      genre: t.genre || undefined,
+      popularity: t.playback_count ?? 0,
+      permalink: t.permalink_url,
+      scUserId: t.user?.id != null ? String(t.user.id) : undefined,
+      scUser: t.user?.username || undefined,
+    },
+  };
+}
+
+/* ───────────────────────── artist and album pages ───────────────────────── */
+
+/** The configured SoundCloud source's id (tracks carry it), or null when SoundCloud is switched off. */
+export function soundcloudSourceId(): string | null {
+  return settingsStore.get().sources.find((s) => s.kind === 'soundcloud' && s.enabled)?.id ?? null;
+}
+
+/** Whether SoundCloud pages can load here: the source is on and this is the Windows or Android app. */
+export const soundcloudAvailable = () => !!soundcloudSourceId() && canGetWithoutCors();
+
+const userName = (u: Json) => String(u?.username || u?.full_name || 'Artist').trim();
+
+function userEntity(u: Json): SearchEntity {
+  const followers = Number(u.followers_count) || 0;
+  return {
+    kind: 'artist',
+    sourceId: 'soundcloud',
+    title: userName(u),
+    subtitle: followers ? `SoundCloud · ${compact(followers)} followers` : 'SoundCloud artist',
+    artwork: bigArt(u.avatar_url),
+    path: `/sc/user/${u.id}`,
+  };
+}
+
+function setEntity(p: Json): SearchEntity {
+  const year = typeof p.release_date === 'string' ? p.release_date.slice(0, 4) : typeof p.display_date === 'string' ? p.display_date.slice(0, 4) : '';
+  const kind = p.set_type === 'album' ? 'Album' : p.set_type === 'ep' ? 'EP' : p.set_type === 'single' ? 'Single' : 'Playlist';
+  return {
+    kind: 'playlist',
+    sourceId: 'soundcloud',
+    title: String(p.title ?? 'Untitled').trim(),
+    subtitle: [kind, year, p.track_count ? `${p.track_count} songs` : ''].filter(Boolean).join(' · '),
+    artwork: bigArt(p.artwork_url) ?? bigArt(p.tracks?.[0]?.artwork_url) ?? bigArt(p.user?.avatar_url),
+    path: `/sc/playlist/${p.id}`,
+  };
+}
+
+const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+
+/** api-v2 lists come as { collection: [...] }. */
+const collection = async (url: string, params: Record<string, string> = {}) =>
+  (await api<{ collection?: Json[] }>(url, params).catch(() => ({ collection: [] as Json[] }))).collection ?? [];
+
+/** Full track objects for ids (playlists hand back only ids after their first few songs), in the order asked. */
+async function tracksByIds(ids: string[]): Promise<Json[]> {
+  const out = new Map<string, Json>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const list = await api<Json[]>(`${API}/tracks`, { ids: ids.slice(i, i + 50).join(',') }).catch(() => [] as Json[]);
+    for (const t of Array.isArray(list) ? list : []) out.set(String(t.id), t);
+  }
+  return ids.map((id) => out.get(id)).filter((t): t is Json => !!t);
+}
+
+function playableTracks(list: Json[], sid: string): Track[] {
+  const ok = list.filter(playable);
+  ok.forEach(remember);
+  return ok.map((t) => scTrack(t, sid));
+}
+
+/**
+ * A SoundCloud artist's page in the same shape as a YouTube artist page: popular songs, albums,
+ * singles & EPs, playlists, related artists, then all their tracks.
+ */
+export async function fetchScUser(userId: string): Promise<YtListing> {
+  const sid = soundcloudSourceId() ?? 'soundcloud';
+  const base = `${API}/users/${encodeURIComponent(userId)}`;
+  const [user, top, uploads, albums, lists, related] = await Promise.all([
+    api<Json>(base),
+    collection(`${base}/toptracks`, { limit: '20' }),
+    collection(`${base}/tracks`, { limit: '80' }),
+    collection(`${base}/albums`, { limit: '30' }),
+    collection(`${base}/playlists_without_albums`, { limit: '20' }),
+    collection(`${base}/relatedartists`, { limit: '12' }),
+  ]);
+  const shelves: YtArtistShelf[] = [];
+  const popular = playableTracks(top, sid);
+  if (popular.length) shelves.push({ title: 'Popular', kind: 'songs', tracks: popular });
+  const full = albums.filter((p) => p.set_type !== 'single' && p.set_type !== 'ep');
+  const small = albums.filter((p) => p.set_type === 'single' || p.set_type === 'ep');
+  if (full.length) shelves.push({ title: 'Albums', kind: 'albums', entities: full.map(setEntity) });
+  if (small.length) shelves.push({ title: 'Singles & EPs', kind: 'singles', entities: small.map(setEntity) });
+  if (lists.length) shelves.push({ title: 'Playlists', kind: 'playlists', entities: lists.map(setEntity) });
+  if (related.length) shelves.push({ title: 'Fans also like', kind: 'artists', entities: related.map(userEntity) });
+  return {
+    title: userName(user),
+    description: typeof user.description === 'string' ? user.description : undefined,
+    artwork: bigArt(user.avatar_url),
+    tracks: playableTracks(uploads, sid),
+    shelves,
+  };
+}
+
+/** An album or playlist with all its songs. */
+export async function fetchScPlaylist(id: string): Promise<YtListing & { by?: SearchEntity }> {
+  const sid = soundcloudSourceId() ?? 'soundcloud';
+  const p = await api<Json>(`${API}/playlists/${encodeURIComponent(id)}`);
+  const items: Json[] = Array.isArray(p.tracks) ? p.tracks : [];
+  const missing = items.filter((t) => !t.media).map((t) => String(t.id));
+  const filled = missing.length ? new Map((await tracksByIds(missing)).map((t) => [String(t.id), t])) : new Map<string, Json>();
+  const all = items.map((t) => (t.media ? t : filled.get(String(t.id)))).filter((t): t is Json => !!t);
+  const e = setEntity(p);
+  return {
+    title: e.title,
+    description: [e.subtitle, typeof p.description === 'string' ? p.description : ''].filter(Boolean).join('\n'),
+    artwork: e.artwork,
+    tracks: playableTracks(all, sid),
+    by: p.user ? userEntity(p.user) : undefined,
+  };
+}
+
+/** The SoundCloud account that is clearly this artist (same name), for a link from their YouTube page. */
+export async function findScArtist(name: string): Promise<SearchEntity | null> {
+  const want = name.replace(/\s*-\s*Topic$/i, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  if (!want) return null;
+  const users = await collection(`${API}/search/users`, { q: name, limit: '8' });
+  const same = users.filter((u) => [u.username, u.full_name, u.permalink].some((x) => typeof x === 'string' && x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === want));
+  const best = same.sort((a, b) => (Number(b.followers_count) || 0) - (Number(a.followers_count) || 0))[0];
+  return best && (Number(best.track_count) || 0) > 0 ? userEntity(best) : null;
+}
+
 export const soundcloudSourceKind: SourceKindInfo = {
   kind: 'soundcloud',
   label: 'SoundCloud',
   description: 'Full-length songs from SoundCloud, a lot of Persian rap and independent music among them. Windows and Android app only.',
   fields: [],
   factory: (config) => {
-    const toTrack = (t: Json): Track => ({
-      id: `${config.id}:${t.id}`,
-      sourceId: config.id,
-      sourceTrackId: String(t.id),
-      title: String(t.title ?? '').trim() || 'Untitled',
-      artist: String(t.publisher_metadata?.artist || t.user?.username || 'Unknown artist').trim(),
-      album: t.publisher_metadata?.album_title || undefined,
-      duration: typeof t.duration === 'number' ? Math.round(t.duration / 1000) : undefined,
-      isrc: t.publisher_metadata?.isrc || undefined,
-      artworkKey: bigArt(t.artwork_url) ?? bigArt(t.user?.avatar_url),
-      offline: false,
-      addedAt: Date.now(),
-      extra: { genre: t.genre || undefined, popularity: t.playback_count ?? 0, permalink: t.permalink_url },
-    });
+    const toTrack = (t: Json) => scTrack(t, config.id);
 
     const search = async (query: string, limit = 30): Promise<Track[]> => {
       if (!canGetWithoutCors()) return [];
@@ -160,6 +293,17 @@ export const soundcloudSourceKind: SourceKindInfo = {
       capabilities: { search: true, download: false },
 
       search,
+
+      async searchEntities(query, limit = 8) {
+        if (!canGetWithoutCors()) return [];
+        const [users, albums] = await Promise.all([
+          collection(`${API}/search/users`, { q: query, limit: String(Math.min(limit, 10)) }),
+          collection(`${API}/search/albums`, { q: query, limit: '6' }),
+        ]);
+        // artists with songs of their own first (most accounts only listen)
+        const artists = users.filter((u) => (Number(u.track_count) || 0) > 0).map(userEntity);
+        return [...artists.slice(0, 5), ...albums.filter((a) => (Number(a.track_count) || 0) > 0).map(setEntity).slice(0, 4)];
+      },
 
       async match(meta) {
         const results = await search(`${meta.artist} ${meta.title}`.trim(), 10);

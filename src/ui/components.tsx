@@ -568,6 +568,11 @@ export function TrackRow({
         </div>
         <div className="track-text">
           <div className="track-title" dir="auto">
+            {getSource(stored.sourceId)?.kind === 'soundcloud' && (
+              <span className="source-mark" dir="ltr" title="From SoundCloud">
+                SoundCloud
+              </span>
+            )}
             {stored.title}
           </div>
           <div className="track-sub" dir="auto">
@@ -678,6 +683,12 @@ export function TrackMenu({ track, extra }: { track: Track; extra?: ReactNode })
           label="Go to artist"
           onClick={() => navigate(`/yt/channel/${String(track.extra?.channelId)}`)}
         />
+      )}
+      {typeof track.extra?.scUserId === 'string' && (
+        <MenuItem icon={<IconUserBold size={20} />} label="Go to artist" onClick={() => navigate(`/sc/user/${String(track.extra?.scUserId)}`)} />
+      )}
+      {typeof track.extra?.scUserId === 'string' && (
+        <FollowMenuItem id={`sc:${track.extra.scUserId}`} name={String(track.extra.scUser || track.artist)} />
       )}
       {typeof track.extra?.channelId === 'string' && track.extra.channelId.startsWith('UC') && (
         <FollowMenuItem id={track.extra.channelId} name={primaryArtist(track.artist) || track.artist} />

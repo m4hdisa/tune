@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { followName, useFollows } from './lib/follows';
+import { followName, followPath, useFollows } from './lib/follows';
 import { createPlaylist, isMissing, libraryStore } from './lib/library';
 import { settingsStore, updateSettings } from './lib/settings';
 import { useStore } from './lib/store';
@@ -31,6 +31,7 @@ import { RadioPage } from './ui/pages/Radio';
 import { MissingPage, PlaylistPage } from './ui/pages/Playlist';
 import { EqualizerPage, SettingsPage } from './ui/pages/Settings';
 import { YoutubeChannelPage, YoutubePlaylistPage } from './ui/pages/Youtube';
+import { SoundCloudPlaylistPage, SoundCloudUserPage } from './ui/pages/SoundCloud';
 import { match, navigate, useRoute } from './ui/router';
 import { LiquidSurface } from './ui/LiquidSurface';
 
@@ -46,6 +47,8 @@ function Page({ route }: { route: string }) {
   if ((m = match('/playlist/:id', route))) return <PlaylistPage id={m.id} />;
   if ((m = match('/yt/playlist/:id', route))) return <YoutubePlaylistPage id={m.id} />;
   if ((m = match('/yt/channel/:id', route))) return <YoutubeChannelPage id={m.id} />;
+  if ((m = match('/sc/user/:id', route))) return <SoundCloudUserPage id={m.id} />;
+  if ((m = match('/sc/playlist/:id', route))) return <SoundCloudPlaylistPage id={m.id} />;
   if (route.startsWith('/import')) return <ImportPage />;
   if (route === '/remix' || route === '/radio') return <RadioPage />;
   if (route === '/missing') return <MissingPage />;
@@ -133,10 +136,10 @@ function SideArtists({ route }: { route: string }) {
           return (
             <SideLink
               key={f.id}
-              active={route === `/yt/channel/${f.id}`}
+              active={route === followPath(f)}
               icon={<SideAvatar name={name} thumb={f.thumb} />}
               label={name}
-              onClick={() => navigate(`/yt/channel/${f.id}`)}
+              onClick={() => navigate(followPath(f))}
             />
           );
         })}

@@ -33,7 +33,7 @@ import { expandQuery, hasPersian, isPersianContent } from '../../lib/persian';
 import { finglishSpellings } from '../../lib/finglish';
 import { settingsStore } from '../../lib/settings';
 import { AddFilesButton, Cover, EmptyState, openSheet, PageHeader, SectionHeader, TrackMenu, TrackRow } from '../components';
-import { followName, useFollows } from '../../lib/follows';
+import { followName, followPath, useFollows } from '../../lib/follows';
 import { useDebounced, useOnline } from '../hooks';
 import { buildTaste, normArtist, primaryArtist, type Taste } from '../../lib/taste';
 import {
@@ -395,7 +395,7 @@ function useMyArtists(): MyArtist[] {
   return useMemo(() => {
     const map = new Map<string, MyArtist>();
     for (const f of follows) {
-      map.set(normArtist(f.name), { name: f.name.replace(/\s*-\s*Topic$/i, ''), path: `/yt/channel/${f.id}`, following: true, liked: 0, songs: 0, tracks: [] });
+      map.set(normArtist(f.name), { name: f.name.replace(/\s*-\s*Topic$/i, ''), path: followPath(f), following: true, liked: 0, songs: 0, tracks: [] });
     }
     for (const t of Object.values(tracks)) {
       const name = primaryArtist(t.artist);
@@ -446,7 +446,7 @@ function FollowingArtists() {
         <div className="artist-grid">
           {follows.map((f) => {
             const name = followName(f.name);
-            return <ArtistTile key={f.id} name={name} path={`/yt/channel/${f.id}`} artwork={f.thumb} meta="Following" />;
+            return <ArtistTile key={f.id} name={name} path={followPath(f)} artwork={f.thumb} meta="Following" />;
           })}
         </div>
       )}
@@ -1128,7 +1128,7 @@ export function SearchPage() {
           <h2 className="section-title">Artists you follow</h2>
           <div className="chips">
             {follows.map((f) => (
-              <button key={f.id} className="chip" onClick={() => navigate(`/yt/channel/${f.id}`)}>
+              <button key={f.id} className="chip" onClick={() => navigate(followPath(f))}>
                 {followName(f.name)}
               </button>
             ))}

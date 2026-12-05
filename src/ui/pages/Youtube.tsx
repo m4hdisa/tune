@@ -17,6 +17,22 @@ import { IconCheck, IconClose, IconPlus, IconRefresh, IconSearch } from '../icon
  */
 
 import { refreshFollow, toggleFollow, useIsFollowing } from '../../lib/follows';
+import { findScArtist, soundcloudAvailable } from '../../sources/soundcloud';
+import type { SearchEntity } from '../../lib/types';
+
+/** The same artist's SoundCloud page, when they have one under the same name (Windows and Android app). */
+function OnSoundCloud({ name }: { name: string }) {
+  const [found, setFound] = useState<SearchEntity | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setFound(null);
+    if (soundcloudAvailable()) void findScArtist(name).then((e) => alive && setFound(e)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [name]);
+  return found ? <ArtistShelf title="On SoundCloud" entities={[found]} /> : null;
+}
 export { isFollowing, readFollows, toggleFollow, type YtFollow } from '../../lib/follows';
 
 /**
@@ -61,7 +77,7 @@ function useYtListing(kind: 'playlist' | 'channel', id: string, retry: number) {
   return { listing, error, loading: loading || (!listing && !error) };
 }
 
-function YtHero({
+export function YtHero({
   title,
   description,
   artwork,
@@ -242,6 +258,7 @@ export function YoutubeChannelPage({ id }: { id: string }) {
             }}
           />
           <ArtistSections listing={listing} />
+          <OnSoundCloud name={listing.title} />
         </>
       )}
     </div>
@@ -330,13 +347,13 @@ function ArtistSearchResults({ listing, query }: { listing: YtListing; query: st
   );
 }
 
-function ArtistSections({ listing }: { listing: YtListing }) {
+export function ArtistSections({ listing, platform = 'YouTube' }: { listing: YtListing; platform?: string }) {
   const [cat, setCat] = useState<Category>('all');
   const [allUploads, setAllUploads] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const shelves = listing.shelves ?? [];
-  const context = `YouTube: ${listing.title}`;
+  const context = `${platform}: ${listing.title}`;
   const present = new Set(shelves.map((s) => categoryOf(s.kind)));
   const cats = (['all', 'songs', 'albums', 'videos', 'playlists', 'uploads'] as Category[]).filter(
     (c) => c === 'all' || (c === 'uploads' ? listing.tracks.length > 0 : present.has(c)),

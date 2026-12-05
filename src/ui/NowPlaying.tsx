@@ -658,6 +658,7 @@ export function NowPlaying() {
   const track = useCurrent();
   const playing = useStore(playerStore, (s) => s.playing);
   const context = useStore(playerStore, (s) => s.context);
+  const via = useStore(playerStore, (s) => s.via);
   const style = useStore(settingsStore, (s) => s.playerStyle);
   const lyricsBg = useStore(settingsStore, (s) => s.lyricsBackground ?? 'fluid');
   const swipe = useRef<{ y: number } | null>(null);
@@ -800,6 +801,7 @@ export function NowPlaying() {
         <div className="np-context">
           <span className="np-context-label">Playing from</span>
           <span className="np-context-name" dir="auto">{context || 'Your library'}</span>
+          {via && <span className="np-via">via {via}</span>}
         </div>
         <button className="icon-btn np-round" aria-label="More" onClick={() => openSheet(<TrackMenu track={track} />, track.title)}>
           <IconMore size={20} />

@@ -22,6 +22,8 @@ export interface PlayerState {
   /** Order before shuffle, to restore it when shuffle is turned off. */
   unshuffled: Track[] | null;
   context: string;
+  /** Where the current song is really streaming from: 'YouTube', 'SoundCloud', 'Downloaded', … ('' while unknown). */
+  via?: string;
   sleep: { endsAt: number | null; endOfTrack: boolean };
   /** 0..1, the user's volume (iOS ignores it: hardware buttons only) */
   volume: number;
@@ -201,17 +203,17 @@ class Player {
     void addHistory(t.id, t);
   }
 
-  private async resolveUrl(track: Track): Promise<string> {
+  private async resolveUrl(track: Track): Promise<{ url: string; via: string }> {
     const stored = getTrack(track.id) ?? track;
     if (stored.offline) {
       const url = await playableMediaUrl(audioKey(stored.id));
-      if (url) return url;
+      if (url) return { url, via: 'Downloaded' };
     }
     if (!navigator.onLine) throw new Error('You are offline and this song is not downloaded');
     const source = getSource(stored.sourceId);
     if (!source) throw new Error('The source of this song is disabled or removed');
     try {
-      return await source.getStreamUrl(stored);
+      return { url: await source.getStreamUrl(stored), via: source.kind === 'local' ? 'This device' : source.name };
     } catch (err) {
       // YouTube refused (its bot check on VPN addresses, a region block): the same song from SoundCloud,
       // when that source is switched on
@@ -221,12 +223,12 @@ class Player {
     }
   }
 
-  private async fromSoundCloud(track: Track): Promise<string | null> {
+  private async fromSoundCloud(track: Track): Promise<{ url: string; via: string } | null> {
     for (const s of getSources()) {
       if (s.kind !== 'soundcloud') continue;
       try {
         const m = await s.match({ title: track.title, artist: track.artist, duration: track.duration, isrc: track.isrc });
-        if (m) return await s.getStreamUrl(m);
+        if (m) return { url: await s.getStreamUrl(m), via: `${s.name} · YouTube refused it` };
       } catch {
         /* not there either */
       }
@@ -299,13 +301,14 @@ class Player {
     if (!track) return;
     const token = ++this.loadToken;
     this.historyLogged = false;
-    this.patch({ index, loading: true });
+    this.patch({ index, loading: true, via: '' });
     timeStore.set({ position: seekTo ?? 0, duration: track.duration ?? 0 });
     void this.updateMetadata(track);
 
     try {
-      const url = await this.resolveUrl(track);
+      const { url, via } = await this.resolveUrl(track);
       if (token !== this.loadToken) return;
+      this.patch({ via });
       this.pendingSeek = seekTo ?? null;
       this.useElement(settingsStore.get().eqEnabled && eqCanHear(url) ? this.routed : this.plain);
       if (!(await this.setSource(url, token))) return;
@@ -336,7 +339,7 @@ class Player {
     const next = this.state.queue[this.state.index + 1];
     if (!next || next.extra?.live || getTrack(next.id)?.offline || !navigator.onLine) return;
     try {
-      const url = await this.resolveUrl(next);
+      const { url } = await this.resolveUrl(next);
       if (/^https?:/.test(url)) await fetch(url, { method: 'HEAD', mode: 'no-cors', cache: 'no-store' });
     } catch {
       /* best effort */
