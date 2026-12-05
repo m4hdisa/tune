@@ -32,6 +32,7 @@ import { MissingPage, PlaylistPage } from './ui/pages/Playlist';
 import { EqualizerPage, SettingsPage } from './ui/pages/Settings';
 import { YoutubeChannelPage, YoutubePlaylistPage } from './ui/pages/Youtube';
 import { SoundCloudPlaylistPage, SoundCloudUserPage } from './ui/pages/SoundCloud';
+import { RowArrows } from './ui/RowArrows';
 import { match, navigate, useRoute } from './ui/router';
 import { LiquidSurface } from './ui/LiquidSurface';
 
@@ -362,6 +363,7 @@ export function App() {
           </LiquidSurface>
         </div>
       </div>
+      <RowArrows />
       <NowPlaying />
       <SheetHost />
       <Toasts />
