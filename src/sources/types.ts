@@ -37,6 +37,12 @@ export interface MusicSource {
    */
   getStreamUrl(track: Track): Promise<string>;
 
+  /**
+   * Optional: the URL getStreamUrl gave could not be played (refused, expired). The next getStreamUrl
+   * should give another one; the player retries the song once after calling this.
+   */
+  streamFailed?(track: Track): void;
+
   /** Optional: URL to download for offline use, if different from the stream URL. */
   getDownloadUrl?(track: Track): Promise<string>;
 

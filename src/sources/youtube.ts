@@ -28,19 +28,9 @@ interface Tier {
 }
 
 const TIERS: Tier[] = [
-  {
-    id: 'visionos',
-    client: {
-      clientName: 'VISIONOS',
-      clientVersion: '1.02',
-      deviceMake: 'Apple',
-      deviceModel: 'RealityDevice17,1',
-      osName: 'visionOS',
-      osVersion: '26.5.23O471',
-      hl: 'en',
-      gl: 'US',
-    },
-  },
+  // Order measured 2026-12-05 (5 videos): IOS_PRODUCER's and ANDROID's stream urls played for all of
+  // them; VISIONOS's and ANDROID_VR's answered the player but their urls failed to load for 4 of 5
+  // ("no supported source"). A client whose url fails to play is moved to the back (dropStream).
   {
     id: 'ios_producer',
     client: {
@@ -50,6 +40,23 @@ const TIERS: Tier[] = [
       deviceModel: 'iPhone16,2',
       osName: 'iPhone',
       osVersion: '18.3.2.22D82',
+      hl: 'en',
+      gl: 'US',
+    },
+  },
+  {
+    id: 'android',
+    client: { clientName: 'ANDROID', clientVersion: '21.26.364', androidSdkVersion: 30, osName: 'Android', osVersion: '11', hl: 'en', gl: 'US' },
+  },
+  {
+    id: 'visionos',
+    client: {
+      clientName: 'VISIONOS',
+      clientVersion: '1.02',
+      deviceMake: 'Apple',
+      deviceModel: 'RealityDevice17,1',
+      osName: 'visionOS',
+      osVersion: '26.5.23O471',
       hl: 'en',
       gl: 'US',
     },
@@ -67,10 +74,6 @@ const TIERS: Tier[] = [
       hl: 'en',
       gl: 'US',
     },
-  },
-  {
-    id: 'android',
-    client: { clientName: 'ANDROID', clientVersion: '21.26.364', androidSdkVersion: 30, osName: 'Android', osVersion: '11', hl: 'en', gl: 'US' },
   },
   // IOS was dropped on 2026-12-04: it now only returns SABR streams (no direct url) for every video,
   // so it only added one more request while YouTube was already suspicious.
@@ -679,6 +682,22 @@ async function collectEntities(query: string, sid: string, limit: number): Promi
 interface StreamEntry {
   url: string;
   expires: number;
+  /** The client the url came from. */
+  tier: string;
+}
+
+/**
+ * Clients whose stream url the player could not load (it answered, but the url was refused: 403, or a
+ * PO token wanted). Tried last from then on, for this session.
+ */
+const demoted = new Set<string>();
+const byPreference = (tiers: Tier[]) => [...tiers.filter((t) => !demoted.has(t.id)), ...tiers.filter((t) => demoted.has(t.id))];
+
+/** The player could not load this video's url: forget it, and try its client last from now on. */
+function dropStream(videoId: string) {
+  const hit = streamCache.get(videoId);
+  if (hit) demoted.add(hit.tier);
+  streamCache.delete(videoId);
 }
 
 const streamCache = new Map<string, StreamEntry>();
@@ -761,7 +780,7 @@ export const YT_BOT_CHECK =
 
 async function resolveStreamOnce(videoId: string, visitor: string | null, tiers: Tier[] = TIERS): Promise<string> {
   const why: string[] = [];
-  for (const tier of tiers) {
+  for (const tier of byPreference(tiers)) {
     let j: Json;
     try {
       j = await ytRequest<Json>('player', {
@@ -787,18 +806,18 @@ async function resolveStreamOnce(videoId: string, visitor: string | null, tiers:
     for (const itag of [...AUDIO_ITAGS, MUXED_ITAG]) {
       const f = formats.find((x) => Number(x?.itag) === itag && typeof x?.url === 'string');
       if (f) {
-        streamCache.set(videoId, { url: f.url, expires: Date.now() + STREAM_TTL });
+        streamCache.set(videoId, { url: f.url, expires: Date.now() + STREAM_TTL, tier: tier.id });
         return f.url;
       }
     }
     const anyFmt = formats.find((x) => typeof x?.url === 'string');
     if (anyFmt) {
-      streamCache.set(videoId, { url: anyFmt.url, expires: Date.now() + STREAM_TTL });
+      streamCache.set(videoId, { url: anyFmt.url, expires: Date.now() + STREAM_TTL, tier: tier.id });
       return anyFmt.url;
     }
     if (typeof sd.hlsManifestUrl === 'string') {
       // last resort: HLS (Safari plays it, Chromium does not)
-      streamCache.set(videoId, { url: sd.hlsManifestUrl, expires: Date.now() + HLS_TTL });
+      streamCache.set(videoId, { url: sd.hlsManifestUrl, expires: Date.now() + HLS_TTL, tier: tier.id });
       return sd.hlsManifestUrl;
     }
     why.push(`${tier.id}: no direct url`);
@@ -1385,6 +1404,7 @@ export const youtubeSourceKind: SourceKindInfo = {
       },
       getStreamUrl: streamUrlOf,
       getDownloadUrl: streamUrlOf,
+      streamFailed: (track: Track) => dropStream(String(track.extra?.ytVideoId ?? track.sourceTrackId)),
       downloadAudio,
       browse: () => popularShelves(sid),
       async related(track: Track) {

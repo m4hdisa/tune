@@ -116,6 +116,10 @@ class Player {
   private readonly routed: HTMLAudioElement;
   readonly eq: Equalizer;
   private loadToken = 0;
+  /** The load whose URL is on the element now: an error event from an older one is not about this song. */
+  private srcToken = 0;
+  /** The song whose URL was already thrown away once and asked for again (tryAnotherUrl). */
+  private retriedId: string | null = null;
   private historyLogged = false;
   private consecutiveErrors = 0;
   private pendingSeek: number | null = null;
@@ -300,6 +304,7 @@ class Player {
     const track = s.queue[index];
     if (!track) return;
     const token = ++this.loadToken;
+    if (this.retriedId !== track.id) this.retriedId = null;
     this.historyLogged = false;
     this.patch({ index, loading: true, via: '' });
     timeStore.set({ position: seekTo ?? 0, duration: track.duration ?? 0 });
@@ -312,6 +317,7 @@ class Player {
       this.pendingSeek = seekTo ?? null;
       this.useElement(settingsStore.get().eqEnabled && eqCanHear(url) ? this.routed : this.plain);
       if (!(await this.setSource(url, token))) return;
+      this.srcToken = token;
       if (autoplay) {
         await this.audio.play().catch((err: DOMException) => {
           if (err.name === 'NotAllowedError') this.patch({ playing: false, loading: false });
@@ -326,8 +332,27 @@ class Player {
       void this.topUpRadio();
     } catch (err) {
       if (token !== this.loadToken) return;
+      if (this.srcToken === token && this.tryAnotherUrl()) return;
       this.failAndSkip(errorText(err));
     }
+  }
+
+  /**
+   * The source gave a URL the element could not load (YouTube: some clients' urls are refused, 403):
+   * tell the source, and load the song once more with a new URL instead of skipping it.
+   */
+  private tryAnotherUrl(): boolean {
+    const t = this.current;
+    if (!t || this.retriedId === t.id) return false;
+    const stored = getTrack(t.id) ?? t;
+    if (stored.offline) return false;
+    const source = getSource(stored.sourceId);
+    if (!source?.streamFailed) return false;
+    source.streamFailed(stored);
+    this.retriedId = t.id;
+    const at = this.audio.currentTime;
+    void this.load(this.state.index, true, at > 1 ? at : undefined);
+    return true;
   }
 
   /**
@@ -348,6 +373,8 @@ class Player {
 
   private onError() {
     if (!this.audio.src || this.audio.src === location.href) return;
+    if (this.srcToken !== this.loadToken) return; // a newer load is already under way
+    if (this.tryAnotherUrl()) return;
     const code = this.audio.error?.code;
     const reason =
       code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
