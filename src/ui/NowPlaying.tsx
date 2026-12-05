@@ -43,6 +43,7 @@ import {
   IconShuffle,
   IconRadio,
 } from './icons';
+import { OutputButton } from './OutputPicker';
 import { navigate } from './router';
 import { libraryStore } from '../lib/libraryState';
 
@@ -169,6 +170,7 @@ export function VolumeBar({ compact }: { compact?: boolean }) {
           <IconVolumeHigh size={18} />
         </button>
       )}
+      <OutputButton />
     </div>
   );
 }

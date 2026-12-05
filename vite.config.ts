@@ -38,9 +38,47 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * Dev server only (never in a build): /__native?url=… does what the apps' native GET does (Rust
+ * `http_get`, CapacitorHttp), for the same SoundCloud hosts, so SoundCloud can be tried in a browser
+ * tab while developing. See src/sources/nativeGet.ts.
+ */
+function devNativeGet(): Plugin {
+  const allowed = ['soundcloud.com', 'sndcdn.com', 'soundcloud.cloud'];
+  return {
+    name: 'tune-dev-native-get',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__native', async (req, res) => {
+        const target = new URL(req.url ?? '', 'http://x').searchParams.get('url') ?? '';
+        let host = '';
+        try {
+          const u = new URL(target);
+          host = u.protocol === 'https:' ? u.hostname : '';
+        } catch {
+          /* not a url */
+        }
+        res.setHeader('content-type', 'application/json');
+        if (!allowed.some((s) => host === s || host.endsWith(`.${s}`))) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ status: 400, body: `${host || target} is not allowed` }));
+          return;
+        }
+        try {
+          const r = await fetch(target, { headers: { 'accept-language': 'en', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' } });
+          res.end(JSON.stringify({ status: r.status, body: await r.text() }));
+        } catch (e) {
+          res.statusCode = 502;
+          res.end(JSON.stringify({ status: 502, body: String(e) }));
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), serviceWorker(), devNativeGet()],
   server: { host: '127.0.0.1', port: 5173 },
   preview: { host: '127.0.0.1', port: 4173 },
   build: { target: 'es2020', sourcemap: false },

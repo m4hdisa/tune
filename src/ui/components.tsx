@@ -22,6 +22,8 @@ import { player, playerStore } from '../player/player';
 import { getSource } from '../sources/registry';
 import { formatTime, useArtwork, useDisplayArtwork, useOnline } from './hooks';
 import {
+  IconYoutube,
+  IconSoundcloud,
   IconPlay,
   IconShuffle,
   IconUserBold,
@@ -520,6 +522,14 @@ function DownloadBadge({ track }: { track: Track }) {
   return null;
 }
 
+/** YouTube / SoundCloud logo in front of a song's name: where it plays from. Nothing for other sources. */
+function SourceLogo({ sourceId }: { sourceId: string }) {
+  const kind = getSource(sourceId)?.kind;
+  if (kind === 'youtube') return <IconYoutube size={15} className="source-logo yt" />;
+  if (kind === 'soundcloud') return <IconSoundcloud size={15} className="source-logo sc" />;
+  return null;
+}
+
 export function TrackRow({
   track,
   index,
@@ -568,11 +578,7 @@ export function TrackRow({
         </div>
         <div className="track-text">
           <div className="track-title" dir="auto">
-            {getSource(stored.sourceId)?.kind === 'soundcloud' && (
-              <span className="source-mark" dir="ltr" title="From SoundCloud">
-                SoundCloud
-              </span>
-            )}
+            <SourceLogo sourceId={stored.sourceId} />
             {stored.title}
           </div>
           <div className="track-sub" dir="auto">

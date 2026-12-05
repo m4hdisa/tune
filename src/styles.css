@@ -436,8 +436,10 @@ section > .segmented, .page > .segmented { margin-bottom: 8px; }
 .track-row.current .track-title { color: var(--accent-text); }
 .track-sub { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 13px; color: var(--fg-dim); overflow: hidden; white-space: nowrap; }
 .track-sub span { overflow: hidden; text-overflow: ellipsis; }
-/* where a search result comes from, when it is not the usual YouTube */
-.source-mark { display: inline-block; margin-inline-end: 6px; padding: 0 5px; border-radius: 4px; background: #ff5500; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; letter-spacing: .02em; vertical-align: 2px; }
+/* where a song plays from: a small logo in front of its name (TrackRow) */
+.source-logo { flex: none; display: inline-block; margin-inline-end: 5px; vertical-align: -2px; }
+.source-logo.yt { color: #ff0033; }
+.source-logo.sc { color: #ff5500; }
 .track-col, .track-like, .track-duration { display: none; }
 .track-more { color: var(--fg); }
 .liked-mark { color: var(--accent-text); flex-shrink: 0; }
@@ -1183,3 +1185,8 @@ body.has-player .toasts { bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--g
 .artist-search-empty { margin: 24px 0; text-align: center; }
 
 .autoplay-label { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+
+/* audio output picker (OutputPicker.tsx) */
+.output-reveal { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 4px 4px; }
+.output-reveal p { margin: 0; font-size: 13px; line-height: 1.45; }
+.volume .icon-btn.active { color: var(--accent); }

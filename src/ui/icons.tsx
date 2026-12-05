@@ -6,6 +6,8 @@
  */
 import type { CSSProperties } from 'react';
 import {
+  SoundcloudLogo,
+  YoutubeLogo,
   ArrowClockwise,
   Barbell,
   Broadcast,
@@ -125,6 +127,9 @@ export const IconVolumeHigh = make(SpeakerHigh, 'fill');
 export const IconVolumeMute = make(SpeakerSlash, 'fill');
 export const IconCheckCircle = make(CheckCircle, 'fill');
 export const IconCloud = make(Cloud);
+/* where a song comes from (track rows) */
+export const IconYoutube = make(YoutubeLogo, 'fill');
+export const IconSoundcloud = make(SoundcloudLogo, 'fill');
 
 /* filled ("bold" in the Figma vuesax naming) variants for the sidebar and player */
 export const IconHomeBold = make(House, 'fill');

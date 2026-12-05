@@ -7,6 +7,7 @@ import { errorText, toast } from '../lib/toast';
 import type { RepeatMode, Track } from '../lib/types';
 import { getSource, getSources } from '../sources/registry';
 import { Equalizer } from './eq';
+import { outputSupported, outputsStore, refreshOutputs } from './output';
 import * as media from './mediaSession';
 import { lookupArtwork } from '../lib/artwork';
 
@@ -747,6 +748,34 @@ class Player {
     };
     settingsStore.subscribe(apply);
     apply();
+    this.bindOutput();
+  }
+
+  /** The output picked in the app (output.ts), on both elements and the equalizer. */
+  private bindOutput() {
+    if (!outputSupported) return;
+    let last: string | null = null;
+    const apply = (force = false) => {
+      const s = settingsStore.get();
+      let id = s.audioOutput ?? '';
+      // the browser may hand the same device a new id (site data cleared): find it by its name
+      const known = outputsStore.get().outputs;
+      if (id && known.length && !known.some((o) => o.id === id)) {
+        const byName = s.audioOutputLabel ? known.find((o) => o.label === s.audioOutputLabel) : undefined;
+        if (byName) id = byName.id;
+      }
+      if (id === last && !force) return;
+      last = id;
+      for (const el of [this.plain, this.routed]) {
+        const sinkable = el as HTMLAudioElement & { setSinkId(id: string): Promise<void> };
+        // unplugged or gone: the system's default until it comes back (devicechange applies it again)
+        void sinkable.setSinkId(id).catch(() => sinkable.setSinkId('').catch(() => undefined));
+      }
+      this.eq.setSink(id);
+    };
+    settingsStore.subscribe(() => apply());
+    outputsStore.subscribe(() => apply(true));
+    void refreshOutputs().then(() => apply(true));
   }
 
   private save() {

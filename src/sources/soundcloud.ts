@@ -80,8 +80,19 @@ async function api<T = Json>(url: string, params: Record<string, string> = {}): 
   throw new Error('SoundCloud error');
 }
 
+/**
+ * Songs that play in full here. Left out: Go+ previews (SNIP), region blocks (BLOCK), and songs whose
+ * every stream is encrypted (DRM; big-label releases such as Tory Lanez's "The Color Violet", measured
+ * 2026-12-05: six transcodings, all cbc/ctr-encrypted-hls), which only SoundCloud's own player can open.
+ */
 const playable = (t: Json) =>
-  t && t.kind === 'track' && t.policy !== 'SNIP' && t.policy !== 'BLOCK' && t.streamable !== false && Array.isArray(t.media?.transcodings) && t.media.transcodings.length > 0;
+  t &&
+  t.kind === 'track' &&
+  t.policy !== 'SNIP' &&
+  t.policy !== 'BLOCK' &&
+  t.streamable !== false &&
+  Array.isArray(t.media?.transcodings) &&
+  streamOrder(t.media.transcodings).length > 0;
 
 /** Tracks as search returned them (transcodings and track_authorization included), by id. */
 const seen = new Map<string, Json>();
@@ -321,7 +332,7 @@ export const soundcloudSourceKind: SourceKindInfo = {
           return t ?? null;
         };
         let t = seen.get(id) ?? (await fresh());
-        if (!t || !playable(t)) throw new Error('SoundCloud: this song is a preview only or not available here');
+        if (!t || !playable(t)) throw new Error('SoundCloud: this song is a preview only, copy-protected, or not available here');
         let url = await streamOf(t);
         if (!url && seen.get(id) === t) {
           // the authorization from search may have run out: once more with the track read again

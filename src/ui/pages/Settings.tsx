@@ -16,6 +16,8 @@ import { APP_VERSION, checkForUpdates } from '../../lib/updates';
 import { PageHeader, ProgressBar, Segmented, Toggle } from '../components';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronRight, IconPlus, IconRefresh, IconTrash } from '../icons';
 import { navigate } from '../router';
+import { openOutputPicker, useOutputName } from '../OutputPicker';
+import { outputSupported } from '../../player/output';
 
 /* ───────────────────────── connection (Windows app: YouTube without a VPN) ───────────────────────── */
 
@@ -429,6 +431,7 @@ export function SettingsPage() {
         <Row label="Equalizer" hint={s.eqEnabled ? `On · ${s.eqPresetName}` : 'Off'} onClick={() => navigate('/settings/eq')}>
           <IconChevronRight />
         </Row>
+        {outputSupported && <OutputRow />}
       </section>
 
       <SourcesSection />
@@ -469,6 +472,16 @@ export function SettingsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Speakers / headphones the app plays on, picked here instead of in Windows' sound settings. */
+function OutputRow() {
+  const name = useOutputName();
+  return (
+    <Row label="Audio output" hint={name} onClick={openOutputPicker}>
+      <IconChevronRight />
+    </Row>
   );
 }
 

@@ -21,9 +21,14 @@ export async function nativeGet(url: string): Promise<TextReply> {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<TextReply>('http_get', { url });
   }
+  if (import.meta.env.DEV) {
+    // `npm run dev` only: the dev server does the request (vite.config.ts, devNativeGet)
+    const res = await fetch(`/__native?${new URLSearchParams({ url })}`);
+    return (await res.json()) as TextReply;
+  }
   const res = await fetch(url);
   return { status: res.status, body: await res.text() };
 }
 
-/** Whether `nativeGet` can reach sites without CORS here (the installed apps can, a browser cannot). */
-export const canGetWithoutCors = () => isCapacitorApp() || isTauriApp();
+/** Whether `nativeGet` can reach sites without CORS here (the installed apps can, a browser cannot; the dev server can). */
+export const canGetWithoutCors = () => isCapacitorApp() || isTauriApp() || import.meta.env.DEV;

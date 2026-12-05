@@ -131,6 +131,10 @@ export interface Settings {
   eqGains: number[];
   eqPresetName: string;
   eqCustomPresets: EqPreset[];
+  /** Audio output chosen in the app (a Chromium device id; '' or unset = the system's default). */
+  audioOutput?: string;
+  /** Its name, to find it again if the id changes (the browser's ids are per site and can be reset). */
+  audioOutputLabel?: string;
   sources: SourceConfig[];
   spotifyClientId: string;
   youtubeApiKey: string;

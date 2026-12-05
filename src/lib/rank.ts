@@ -29,7 +29,7 @@ export function rankTracks(queries: string[], tracks: Track[], persianIntent = f
       const popularity = Math.log10(1 + Math.max(0, Number(t.extra?.popularity) || 0));
       const owned = t.sourceId === 'local' || !!library[t.id];
       const priority = order.get(t.sourceId) ?? 0;
-      const score = (relevance > 0 ? 10 + relevance * 2 : 1) + (persian ? 4 : 0) + (owned ? 3 : 0) + popularity * 0.9 + priority;
+      const score = (relevance > 0 ? 15 + relevance * 2 : 1) + (persian ? 4 : 0) + (owned ? 3 : 0) + popularity * 0.9 + priority;
       return { t, score };
     })
     .sort((a, b) => b.score - a.score)

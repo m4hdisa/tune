@@ -28,6 +28,7 @@ export class Equalizer {
   private preamp: GainNode | null = null;
   private gains = new Array(10).fill(0);
   private enabled = false;
+  private sink = '';
 
   constructor(private readonly audio: HTMLAudioElement) {}
 
@@ -58,6 +59,18 @@ export class Equalizer {
     }
     node.connect(ctx.destination);
     this.ctx = ctx;
+    if (this.sink) this.applySink();
+  }
+
+  /** Where the equalized sound goes: the element's own output is not used once it is routed here. */
+  setSink(id: string) {
+    this.sink = id;
+    this.applySink();
+  }
+
+  private applySink() {
+    const ctx = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (ctx?.setSinkId) void ctx.setSinkId(this.sink).catch(() => ctx.setSinkId!('').catch(() => undefined));
   }
 
   private apply() {
