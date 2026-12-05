@@ -1,12 +1,15 @@
-import { getSources } from '../sources/registry';
-import { kvGet, kvSet } from './db';
+import { getSource, getSources } from '../sources/registry';
+import type { MusicSource } from '../sources/types';
+import { kvGet, kvSet, recentHistory } from './db';
+import { allTracks } from './libraryState';
 import { normArtist, primaryArtist, type Genre, type Taste } from './taste';
 import type { SearchEntity, Track } from './types';
 
 /**
  * "Mixes": endless-feeling playlists made on the device from what this person
  * listens to. A mix is only a recipe (its seed songs) until it is played; then
- * it is built from YouTube radios of those seeds and kept for the day, so the
+ * it is built from the radios of those seeds (YouTube's, or SoundCloud's related
+ * tracks for SoundCloud songs) and kept for the day, so the
  * same mix plays the same songs until tomorrow, or until its seeds change
  * (a new artist they started playing changes "Right Now" and "Your Mix" at once).
  */
@@ -110,7 +113,7 @@ export function mixesFor(taste: Taste, library: Track[]): Mix[] {
       id: 'favourites',
       kind: 'favourites',
       name: 'Favourites',
-      subtitle: 'Your most played and liked songs',
+      subtitle: 'New songs like the ones you love',
       cover: favs.slice(0, 1),
       seeds: favs,
     });
@@ -245,10 +248,36 @@ interface SavedMix {
   tracks: Track[];
 }
 const memo = new Map<string, SavedMix>();
+/** v2: mixes of new songs (at most one already heard); v1 mixed in a heard song every few tracks. */
+const MIX_KEY = 'mix:v2:';
+
+/** How many songs a mix may have that this person has already heard (history, library). */
+const HEARD_PER_MIX = 1;
+
+/** Songs they have heard (history) or liked: by id and by artist + title (other uploads of the same song count too). Songs only saved, e.g. a whole imported playlist, do not count. */
+async function heardSongs(): Promise<(t: Track) => boolean> {
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  const add = (t: Track | undefined) => {
+    if (!t) return;
+    ids.add(t.id);
+    keys.add(songKey(t));
+  };
+  for (const h of await recentHistory(1500).catch(() => [])) add(h.track);
+  for (const t of allTracks()) if (t.liked) add(t);
+  return (t) => ids.has(t.id) || keys.has(songKey(t));
+}
+
+/** Songs like `t`: from its own source when that can tell (SoundCloud songs), else YouTube's radio. */
+function relatedOf(t: Track): Promise<Track[]> {
+  const own = getSource(t.sourceId);
+  const src: MusicSource | undefined = own?.related ? own : (getSources().find((s) => s.kind === 'youtube' && s.related) ?? getSources().find((s) => s.related));
+  return src?.related ? src.related(t).catch(() => [] as Track[]) : Promise.resolve([]);
+}
 
 /** The songs of a mix: the same all day and while its seeds stay the same. Throws when nothing could be found. */
 export async function mixTracks(mix: Mix, taste: Taste): Promise<Track[]> {
-  const key = `mix:${mix.id}`;
+  const key = `${MIX_KEY}${mix.id}`;
   const ok = (d: SavedMix | undefined): d is SavedMix => !!d && d.day === day() && d.seeds === seedKey(mix) && d.tracks.length > 0;
   const cached = memo.get(key);
   if (ok(cached)) return cached.tracks;
@@ -258,49 +287,37 @@ export async function mixTracks(mix: Mix, taste: Taste): Promise<Track[]> {
     return saved.tracks;
   }
 
+  if (!getSources().some((s) => s.related)) throw new Error('Turn on YouTube or SoundCloud in Settings → Sources to make mixes.');
+  const heard = await heardSongs();
+  // every mix is new music: what they already know is left out, and one familiar song (picked below)
+  // opens it, so it is clear what it is built around
+  const fresh = (lists: Track[][]) => lists.map((l) => l.filter((t) => !heard(t)));
+  const anchor = (pool: Track[]) => shuffle(pool.filter((t) => !t.extra?.live)).slice(0, HEARD_PER_MIX);
+
   let tracks: Track[] = [];
-  if (mix.kind === 'favourites') {
-    tracks = interleave([shuffle(mix.seeds)], { max: 60, perArtist: 8 });
+  let opener: Track[] = [];
+  if (mix.kind === 'genre' && mix.query) {
+    const src = getSources().find((s) => s.kind === 'youtube') ?? getSources().find((s) => s.capabilities.search && s.related);
+    const found = src ? await src.search(mix.query, 30).catch(() => [] as Track[]) : [];
+    const radio = found[0] ? await relatedOf(found[0]) : [];
+    tracks = interleave(fresh([shuffle(found), radio]), { max: 50, perArtist: 3 });
   } else {
-    const yt = getSources().find((s) => s.kind === 'youtube' && s.related);
-    if (!yt) throw new Error('Turn on YouTube in Settings → Sources to make mixes.');
-    if (mix.kind === 'genre' && mix.query) {
-      const found = await yt.search(mix.query, 30).catch(() => [] as Track[]);
-      const radio = found[0] ? await yt.related!(found[0]).catch(() => [] as Track[]) : [];
-      tracks = interleave([shuffle(found), radio], { max: 50, perArtist: 3 });
+    // favourites: the radios of a few of them (not all: dozens of radio requests at once set off YouTube's bot check)
+    const seeds = mix.kind === 'favourites' ? shuffle(mix.seeds).slice(0, 5) : mix.seeds;
+    const radios = fresh(await Promise.all(seeds.map(relatedOf)));
+    const known = new Set(taste.artists.map((a) => normArtist(a.name)));
+    if (mix.kind === 'discovery') {
+      tracks = interleave(radios.map(shuffle), { max: 40, perArtist: 2, skip: (t) => known.has(normArtist(t.artist)) });
+    } else if (mix.kind === 'artist') {
+      // their radio: their own songs they have not heard yet come up now and then, among similar artists
+      tracks = interleave(radios, { max: 50, perArtist: 5 });
+      opener = anchor(mix.seeds.slice(0, 1));
     } else {
-      const radios = await Promise.all(mix.seeds.map((t) => yt.related!(t).catch(() => [] as Track[])));
-      const known = new Set(taste.artists.map((a) => normArtist(a.name)));
-      if (mix.kind === 'artist') {
-        // starts with one of theirs, then their radio with a song of theirs now and then
-        const own = mix.seeds;
-        const radio = interleave(radios, { max: 60, perArtist: 4 });
-        tracks = interleave([own, radio], { max: 50, perArtist: 6 });
-      } else if (mix.kind === 'discovery') {
-        tracks = interleave(radios.map(shuffle), { max: 40, perArtist: 2, skip: (t) => known.has(normArtist(t.artist)) });
-      } else if (mix.kind === 'now') {
-        // their recent songs' radios, one of the recent songs now and then
-        const recent = shuffle(mix.seeds);
-        const radio = interleave(radios.map((r) => r.slice(0, 30)), { max: 45, perArtist: 4 });
-        const mixed: Track[] = [];
-        radio.forEach((t, i) => {
-          mixed.push(t);
-          if (i % 5 === 4 && recent.length) mixed.push(recent.shift()!);
-        });
-        tracks = interleave([mixed], { max: 50, perArtist: 5 });
-      } else {
-        // daily: their artists' radios, with a song they already love every few tracks
-        const loved = shuffle(taste.focus.slice(0, 8).flatMap((a) => a.tracks.slice(0, 2)));
-        const radio = interleave(radios.map((r) => r.slice(0, 30)), { max: 45, perArtist: 3 });
-        const mixed: Track[] = [];
-        radio.forEach((t, i) => {
-          mixed.push(t);
-          if (i % 4 === 3 && loved.length) mixed.push(loved.shift()!);
-        });
-        tracks = interleave([mixed], { max: 50, perArtist: 4 });
-      }
+      tracks = interleave(radios.map((r) => shuffle(r.slice(0, 30))), { max: 50, perArtist: mix.kind === 'now' ? 4 : 3 });
+      opener = anchor(mix.seeds);
     }
   }
+  if (opener.length) tracks = [...opener, ...tracks.filter((t) => songKey(t) !== songKey(opener[0]))];
   if (!tracks.length) throw new Error("Couldn't make this mix right now. Check your connection and try again.");
   const entry: SavedMix = { day: day(), seeds: seedKey(mix), tracks };
   memo.set(key, entry);
