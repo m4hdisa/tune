@@ -11,7 +11,7 @@ import { toast } from '../../lib/toast';
 import type { PlayerStyle, SourceConfig, ThemeMode } from '../../lib/types';
 import { EQ_BANDS, EQ_LIMIT, EQ_PRESETS } from '../../player/eq';
 import { SOURCE_KINDS } from '../../sources/registry';
-import { isNativeApp, isTauriApp } from '../../lib/platform';
+import { isNativeApp, isWindowsApp } from '../../lib/platform';
 import { APP_VERSION, checkForUpdates } from '../../lib/updates';
 import { PageHeader, ProgressBar, Segmented, Toggle } from '../components';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronRight, IconPlus, IconRefresh, IconTrash } from '../icons';
@@ -418,7 +418,8 @@ export function SettingsPage() {
         </Row>
       </section>
 
-      {isTauriApp() && <ConnectionSection />}
+      {/* its proxy only goes into WebView2 (src-tauri/src/lib.rs) */}
+      {isWindowsApp() && <ConnectionSection />}
 
       <section className="settings-section">
         <h2 className="section-title">Playback</h2>

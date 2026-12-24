@@ -3,7 +3,8 @@ name: Release apps
 # Push a tag like v0.2.0 (or run it by hand) to build the apps and attach them to a GitHub Release:
 #   tune-<version>-setup.exe   Windows: tune's own installer window, with the NSIS installer inside
 #   tune-<version>-android.apk Android (Capacitor)
-#   latest.json                what installed Windows apps read to update themselves
+#   tune-<version>-linux-x64   Linux: .deb, .rpm and .AppImage
+#   latest.json                what installed Windows and Linux apps read to update themselves
 on:
   push:
     tags: ['v*']
@@ -33,6 +34,8 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "tune $TAG" --notes "**Windows:** download \`tune-${TAG#v}-setup.exe\` and open it. Already have tune? It updates itself.
 
           **Android:** download the .apk and open it (allow installing from this source when asked).
+
+          **Linux (x64):** \`.deb\` for Ubuntu / Debian / Mint, \`.rpm\` for Fedora, or the \`.AppImage\` anywhere (\`chmod +x\` it, then open it).
 
           **Web / iPhone:** https://m4hdisa.github.io/tune/ (iPhone: Safari → Share → Add to Home Screen)."
 
@@ -115,9 +118,57 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "tune-${VERSION}-setup.exe"
-          node scripts/latest-json.mjs "tune-${VERSION}-setup.exe"
+          node scripts/latest-json.mjs "windows-x86_64,windows-x86_64-nsis=tune-${VERSION}-setup.exe"
 
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "tune-${VERSION}-setup.exe" latest.json --clobber
+
+  # After Windows, so latest.json is there to add the Linux part to. A failed Windows build does not stop it.
+  linux:
+    needs: [create-release, windows]
+    if: ${{ !cancelled() && needs.create-release.result == 'success' }}
+    runs-on: ubuntu-22.04 # the oldest runner: what it builds also runs on newer systems
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # the GStreamer packages are the codecs that go into the AppImage
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+      - run: npm ci
+      - name: Set the version from the tag
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+      # .deb, .rpm and .AppImage, each with a .sig for the updater (src-tauri/tauri.linux.conf.json)
+      - name: Build tune
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npx tauri build
+          for ext in deb rpm AppImage; do
+            f=$(ls src-tauri/target/release/bundle/*/*."$ext")
+            mv "$f" "tune-${VERSION}-linux-x64.$ext"
+            mv "$f.sig" "tune-${VERSION}-linux-x64.$ext.sig"
+          done
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="tune-${VERSION}-linux-x64"
+          gh release upload "$TAG" "$f.deb" "$f.rpm" "$f.AppImage" --clobber
+          gh release download "$TAG" --pattern latest.json || echo "no latest.json yet"
+          node scripts/latest-json.mjs "linux-x86_64,linux-x86_64-appimage=$f.AppImage" "linux-x86_64-deb=$f.deb" "linux-x86_64-rpm=$f.rpm"
+          gh release upload "$TAG" latest.json --clobber

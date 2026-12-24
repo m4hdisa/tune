@@ -23,11 +23,12 @@
 |---|---|---|---|
 | **Windows** | Windows 10 / 11, x64 | [**Download tune for Windows**](https://github.com/m4hdisa/tune/releases/latest) | One file, `tune-x.y.z-setup.exe`: open it and press Install. No admin rights needed. Updates itself after that. |
 | **Android** | Android 7+ | [**Download tune for Android**](https://github.com/m4hdisa/tune/releases/latest) | `tune-x.y.z-android.apk`. Allow installing from this source when asked. |
+| **Linux** | x64, 2022 or newer | [**Download tune for Linux**](https://github.com/m4hdisa/tune/releases/latest) | `.deb` for Ubuntu / Debian / Mint, `.rpm` for Fedora, or the `.AppImage` anywhere (`chmod +x`, then open it). |
 | **Web** | Any modern browser | [**Open tune**](https://m4hdisa.github.io/tune/) | Install it from the browser menu, or *Share → Add to Home Screen* on iPhone. |
 
 <p align="center"><img src="docs/installer.jpg" width="560" alt="tune Setup"></p>
 
-Install over an older version to update: your library, playlists and settings are kept. The Windows app installs new versions by itself; on Android, tune tells you when a new APK is out.
+Install over an older version to update: your library, playlists and settings are kept. The Windows and Linux apps install new versions by themselves; on Android, tune tells you when a new APK is out.
 
 ## At a glance
 
@@ -119,12 +120,12 @@ npm run preview    # serves dist/ at http://127.0.0.1:4173, service worker on
 
 Apps: `npm run desktop:build` (Tauri, needs Rust) and `npm run android:sync` (Capacitor, then build `android/` in Android Studio).
 
-**Releases:** pushing a tag such as `v0.2.0` makes GitHub Actions build the Windows setup and the Android APK and attach them to a release, with the `latest.json` installed Windows apps update from (`.github/workflows/release.yml`). Changes to `src-tauri/` or `installer/` are test-built on every push (`.github/workflows/windows-check.yml`). Every push to `main` deploys the website to GitHub Pages (`.github/workflows/deploy.yml`).
+**Releases:** pushing a tag such as `v0.2.0` makes GitHub Actions build the Windows setup, the Android APK and the Linux packages and attach them to a release, with the `latest.json` installed desktop apps update from (`.github/workflows/release.yml`). Changes to `src-tauri/` or `installer/` are test-built on every push (`.github/workflows/windows-check.yml`). Every push to `main` deploys the website to GitHub Pages (`.github/workflows/deploy.yml`).
 
 <details>
 <summary><b>How it's put together</b></summary>
 
-- **One codebase:** a React + TypeScript PWA. Windows wraps it with [Tauri](https://tauri.app) (`src-tauri/`), Android with [Capacitor](https://capacitorjs.com) (`android/`).
+- **One codebase:** a React + TypeScript PWA. Windows and Linux wrap it with [Tauri](https://tauri.app) (`src-tauri/`), Android with [Capacitor](https://capacitorjs.com) (`android/`).
 - **tune Setup** (`installer/`): a small Tauri app with its own install window that carries tune's NSIS installer inside and runs it silently. Run with arguments (as the updater does) it passes them straight to NSIS; without WebView2 it falls back to the classic wizard.
 - **Music sources** (`src/sources/`) all share one interface (`search`, `match`, `getStreamUrl`, optional `getDownloadUrl`, `browse`, `related`): YouTube, SoundCloud, Audius, Internet Archive, Jamendo, files on the device, and a remote JSON catalog. `template.ts` is a skeleton for your own.
 - **SoundCloud** (`src/sources/soundcloud.ts`) sends no CORS headers, so its requests go out natively: CapacitorHttp on Android, a Rust `http_get` command on Windows (SoundCloud hosts only). That is why it works in the apps and not in a browser; under `npm run dev` a dev-only `/__native` route in `vite.config.ts` stands in.
